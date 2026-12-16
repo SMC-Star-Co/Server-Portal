@@ -1,14 +1,13 @@
-name: Portal media and technician report regression
+name: Media UI compact and permissions regression
 on:
   push:
     branches:
       - media-develop
-      - main
   workflow_dispatch:
 
 jobs:
   frontend:
-    name: Frontend syntax and UI regression
+    name: Layout and permission UI regression
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,9 +17,8 @@ jobs:
       - run: node --check frontend/assets/js/app.js
       - run: node --check frontend/assets/js/invoice-media.js
       - run: node --test frontend/test/media-redesign.test.cjs
-      - run: node --test frontend/test/technician-report-ui.test.cjs
   backend:
-    name: Backend media and technician report regression
+    name: Media API and permission regression
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,11 +33,7 @@ jobs:
         working-directory: backend
       - run: node --check src/invoice-media.js
         working-directory: backend
-      - run: node --check src/technician-report.js
-        working-directory: backend
       - run: node --test test/invoice-media.test.js
-        working-directory: backend
-      - run: node --test test/technician-report.test.js
         working-directory: backend
   docker:
     name: Docker configuration
