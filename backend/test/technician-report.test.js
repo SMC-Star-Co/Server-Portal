@@ -1,6 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {buildTechnicianReport,addedSerials,readAddedSerials,registerTechnicianReport,validDate}=require('../src/technician-report');
+const {USER_ROLES,normalizePermissions}=require('../src/security/permissions');
 const users=[{id:1,full_name:'A',is_active:true},{id:2,full_name:'B',is_active:false},{id:3,full_name:'C',is_active:true}];
 const log=(user_id,entity_id,action_type,details={})=>({user_id,entity_id,action_type,details});
 test('structured serial additions ignore reordered and removed serials',()=>{
@@ -38,4 +39,18 @@ test('API gates access and filters inclusive date range with bound parameters',a
   const result=await handler({allowed:true,query:{start:'1405/09/01',end:'1405/09/30'}},reply());
   assert.equal(result.summary.unique_invoices,0);assert.deepEqual(queries[1].args.slice(1),['1405/09/01','1405/09/30~']);
   assert.equal(validDate('1405/07/31'),false);
+});
+
+test('technician activity menu and report permissions are disabled by default for every role',()=>{
+  for(const {code} of USER_ROLES){
+    const permissions=normalizePermissions(code,{});
+    assert.equal(permissions['menus.technician_reports'],false,code+' menu permission');
+    assert.equal(permissions['reports.technicians'],false,code+' report permission');
+  }
+  const explicitlyGranted=normalizePermissions('admin',{
+    'menus.technician_reports':true,
+    'reports.technicians':true
+  });
+  assert.equal(explicitlyGranted['menus.technician_reports'],true);
+  assert.equal(explicitlyGranted['reports.technicians'],true);
 });

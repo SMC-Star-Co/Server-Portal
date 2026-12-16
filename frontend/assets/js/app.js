@@ -60,6 +60,8 @@ const API_URL = '/api';
             { code: 'lookups.priority', name: 'جابه‌جایی ترتیب اطلاعات پایه', group: 'اطلاعات پایه' }
         ];
         const DEFAULT_ALL_PERMISSIONS = DEFAULT_SECURITY_PERMISSIONS.reduce((acc, item) => ({ ...acc, [item.code]: true }), {});
+        DEFAULT_ALL_PERMISSIONS['menus.technician_reports'] = false;
+        DEFAULT_ALL_PERMISSIONS['reports.technicians'] = false;
         const DEFAULT_SECURITY_ROLE_DEFAULTS = {
             admin: DEFAULT_ALL_PERMISSIONS,
             technician: {

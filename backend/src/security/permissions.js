@@ -49,7 +49,11 @@ const PERMISSION_CODES = PERMISSION_CATALOG.map(item => item.code);
 const ALL_PERMISSIONS = PERMISSION_CODES.reduce((acc, code) => ({ ...acc, [code]: true }), {});
 
 const ROLE_DEFAULT_PERMISSIONS = {
-  admin: ALL_PERMISSIONS,
+  admin: {
+    ...ALL_PERMISSIONS,
+    'menus.technician_reports': false,
+    'reports.technicians': false
+  },
   technician: {
     'menus.home': true,
     'menus.archive': true,

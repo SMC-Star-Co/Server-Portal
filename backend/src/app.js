@@ -10,7 +10,6 @@ const {
   PASSWORD_MIN_LENGTH,
   PERMISSION_CATALOG,
   PERMISSION_CODES,
-  ALL_PERMISSIONS,
   ROLE_DEFAULT_PERMISSIONS,
   normalizeUsername,
   normalizeRole,
@@ -591,7 +590,7 @@ async function syncUsersSecurity(client) {
     await client.query(
       `INSERT INTO app_users (username, full_name, role, roles, password_hash, permissions, is_active)
        VALUES ($1, $2, 'admin', '["admin"]'::jsonb, $3, $4::jsonb, true)`,
-      [normalizeUsername(INITIAL_ADMIN_USERNAME), 'ادمین سیستم', hashPassword(INITIAL_ADMIN_PASSWORD), JSON.stringify(ALL_PERMISSIONS)]
+      [normalizeUsername(INITIAL_ADMIN_USERNAME), 'ادمین سیستم', hashPassword(INITIAL_ADMIN_PASSWORD), JSON.stringify(ROLE_DEFAULT_PERMISSIONS.admin)]
     );
   } else {
     await client.query(
