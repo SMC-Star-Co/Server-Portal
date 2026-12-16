@@ -3917,3 +3917,19 @@
 }
 .live-connection-status[data-state="connected"] { background: #16a34a; }
 .live-connection-status[data-state="offline"] { background: #dc2626; }
+
+/* Technician workload report, using the existing report cards and date controls. */
+#technicianReportStatus{margin:0 0 10px;font-size:12px;}
+.technician-report-table-wrap{overflow-x:auto;}
+.technician-report-table{width:100%;border-collapse:collapse;min-width:480px;text-align:right;font-size:13px;}
+.technician-report-table th,.technician-report-table td{padding:12px 10px;border-bottom:1px solid #e2e8f0;}
+.technician-report-table th{background:#f8fafc;color:#475569;font-weight:800;}
+.technician-report-table th:nth-child(n+3){width:31%;}
+.technician-report-metric{display:flex;align-items:center;gap:9px;}
+.technician-report-metric strong{min-width:35px;text-align:left;white-space:nowrap;}
+.technician-report-track{height:9px;border-radius:999px;background:#f1f5f9;flex:1;overflow:hidden;}
+.technician-report-fill{height:100%;border-radius:999px;}
+.technician-report-fill.serial{background:#2563eb;}
+.technician-report-fill.invoice{background:#16a34a;}
+.technician-report-inactive{color:#64748b;font-size:10px;}
+.technician-report-note{font-size:11px;color:#64748b;line-height:1.9;margin:14px 0 0;}

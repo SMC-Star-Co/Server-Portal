@@ -467,6 +467,11 @@
                     <span class="menu-arrow-icon">▣</span>
                 </button>
 
+                <button type="button" id="navTechnicianReportsBtn" onclick="showPage('technicianReports')" class="page-nav-btn" style="display:none;">
+                    <span>گزارش فعالیت تکنسین ها</span>
+                    <span class="menu-arrow-icon"><span data-portal-icon="activity"></span></span>
+                </button>
+
                 <button type="button" id="navLogsBtn" onclick="showPage('logs')" class="page-nav-btn">
                     <span>فعالیت ها</span>
                     <span class="menu-arrow-icon"><span data-portal-icon="activity"></span></span>
@@ -642,6 +647,46 @@
                         <div id="reportBreadcrumb" class="report-breadcrumb"></div>
                         <div id="reportChartContainer"></div>
                     </div>
+                </section>
+
+                <section id="technicianReportsPage" class="hidden">
+                    <div class="advanced-search-card report-controls-card">
+                        <div class="advanced-search-title">
+                            <div>
+                                <strong>بازه زمانی گزارش فعالیت تکنسین‌ها</strong>
+                                <span>آمار بر اساس تاریخ ثبت فعالیت در بازه انتخابی نمایش داده می‌شود.</span>
+                            </div>
+                        </div>
+                        <div class="reports-control-grid">
+                            <div class="field report-date-range-field">
+                                <label>از تاریخ</label>
+                                <div class="segmented-date-field" aria-label="از تاریخ شمسی گزارش">
+                                    <input id="tech_report_start_date_year" type="text" inputmode="numeric" maxlength="4" placeholder="سال" oninput="handleDatePartInput(this, 'tech_report_start_date_month', 4)" onblur="normalizeDatePartOnBlur(this, 4)">
+                                    <span>/</span>
+                                    <input id="tech_report_start_date_month" type="text" inputmode="numeric" maxlength="2" placeholder="ماه" oninput="handleDatePartInput(this, 'tech_report_start_date_day', 2)" onblur="normalizeDatePartOnBlur(this, 2)">
+                                    <span>/</span>
+                                    <input id="tech_report_start_date_day" type="text" inputmode="numeric" maxlength="2" placeholder="روز" oninput="handleDatePartInput(this, '', 2)" onblur="normalizeDatePartOnBlur(this, 2)">
+                                </div>
+                            </div>
+                            <div class="field report-date-range-field">
+                                <label>تا تاریخ</label>
+                                <div class="segmented-date-field" aria-label="تا تاریخ شمسی گزارش">
+                                    <input id="tech_report_end_date_year" type="text" inputmode="numeric" maxlength="4" placeholder="سال" oninput="handleDatePartInput(this, 'tech_report_end_date_month', 4)" onblur="normalizeDatePartOnBlur(this, 4)">
+                                    <span>/</span>
+                                    <input id="tech_report_end_date_month" type="text" inputmode="numeric" maxlength="2" placeholder="ماه" oninput="handleDatePartInput(this, 'tech_report_end_date_day', 2)" onblur="normalizeDatePartOnBlur(this, 2)">
+                                    <span>/</span>
+                                    <input id="tech_report_end_date_day" type="text" inputmode="numeric" maxlength="2" placeholder="روز" oninput="handleDatePartInput(this, '', 2)" onblur="normalizeDatePartOnBlur(this, 2)">
+                                </div>
+                            </div>
+                            <div class="report-actions-row">
+                                <button type="button" onclick="applyTechnicianReportRange()" class="primary-submit" style="width:auto; min-width:130px;">نمایش گزارش</button>
+                                <button type="button" onclick="technicianReportCurrentMonth()" class="secondary-btn">ماه جاری</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="technicianReportStatus" class="report-chart-subtitle" role="status"></div>
+                    <div id="technicianReportResults"></div>
                 </section>
 
                 <section id="logsPage" class="hidden">

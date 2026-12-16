@@ -2,6 +2,7 @@ const fastify = require('fastify')({ logger: true });
 const { APP_TIME_ZONE, INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_PASSWORD } = require('./config/env');
 const { pool } = require('./config/database');
 const { registerInvoiceMedia, initMediaTable, cleanMedia } = require('./invoice-media');
+const { registerTechnicianReport, addedSerials } = require('./technician-report');
 const { realtimeClients, broadcastRealtimeEvent } = require('./realtime/events');
 const {
   USER_ROLES,
@@ -219,7 +220,7 @@ function buildSerialChangeDetails(beforeValue = '', afterValue = '') {
     lines.push(`قبل: ${beforeList.join(', ') || '-'}`);
     lines.push(`بعد: ${afterList.join(', ') || '-'}`);
   }
-  return readableDetails(lines);
+  return { ...readableDetails(lines), serials_added: addedSerials(beforeValue, afterValue) };
 }
 
 function buildOrderChangeMessages(before = {}, after = {}, body = {}) {
@@ -265,10 +266,10 @@ function buildOrderChangeMessages(before = {}, after = {}, body = {}) {
       messages.push({
         action_type: 'order.technicians_updated',
         message: `تکنسین‌های در حال انجام کار فاکتور ${invoice} به‌روزرسانی شد.`,
-        details: readableDetails([
+        details: { ...readableDetails([
           `قبل: ${beforeActive.length ? beforeActive.join('، ') : 'بدون تکنسین فعال'}`,
           `بعد: ${afterActive.length ? afterActive.join('، ') : 'بدون تکنسین فعال'}`
-        ])
+        ]), technicians_after: afterActive }
       });
     }
   }
@@ -805,6 +806,7 @@ fastify.addHook('preHandler', async (request, reply) => {
 });
 
 registerInvoiceMedia(fastify, { pool, requirePermission, broadcastRealtimeEvent });
+registerTechnicianReport(fastify, { pool, requirePermission });
 
 fastify.get('/api/auth/me', async (request) => {
   return { user: request.user };

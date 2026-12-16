@@ -29,6 +29,7 @@ const API_URL = '/api';
             { code: 'menus.lookups', name: 'نمایش منوی مدیریت اطلاعات پایه', group: 'منوها' },
             { code: 'menus.archive', name: 'نمایش منوی بایگانی', group: 'منوها' },
             { code: 'menus.reports', name: 'نمایش منوی گزارش ها', group: 'منوها' },
+            { code: 'menus.technician_reports', name: 'نمایش منوی گزارش فعالیت تکنسین ها', group: 'منوها' },
             { code: 'menus.logs', name: 'نمایش منوی فعالیت ها', group: 'منوها' },
             { code: 'menus.account', name: 'نمایش منوی تنظیمات حساب کاربری', group: 'منوها' },
             { code: 'orders.view', name: 'مشاهده فاکتورها', group: 'فاکتورها' },
@@ -43,6 +44,7 @@ const API_URL = '/api';
             { code: 'orders.media', name: 'مدیریت فایل‌ها (بارگذاری، ویرایش و حذف)', group: 'عملیات فاکتور' },
             { code: 'archive.view', name: 'مشاهده بایگانی فاکتورها', group: 'بایگانی' },
             { code: 'reports.view', name: 'مشاهده گزارش ها', group: 'گزارش ها' },
+            { code: 'reports.technicians', name: 'مشاهده گزارش فعالیت تکنسین ها', group: 'گزارش ها' },
             { code: 'logs.view', name: 'مشاهده فعالیت کاربران', group: 'فعالیت ها' },
             { code: 'account.change_password', name: 'تغییر رمز عبور خود کاربر', group: 'تنظیمات حساب کاربری' },
             { code: 'users.view', name: 'مشاهده کاربران', group: 'مدیریت کاربران' },
@@ -238,6 +240,9 @@ const API_URL = '/api';
             stopOrdersAutoRefresh();
             stopLiveConnection();
             activityLogUsersLoaded = false;
+            technicianReportRange = null; technicianReportRequest++;
+            const technicianContent = document.getElementById('technicianReportResults');
+            if (technicianContent) technicianContent.replaceChildren();
             lastRefreshAt = null;
             const refreshClock = document.getElementById('lastRefreshTime');
             if (refreshClock) refreshClock.textContent = '--:--:--';
@@ -283,6 +288,8 @@ const API_URL = '/api';
             setVisibleByPermission('navLookupsBtn', 'menus.lookups');
             setVisibleByPermission('navArchiveBtn', 'menus.archive');
             setVisibleByPermission('navReportsBtn', 'menus.reports');
+            const technicianNav = document.getElementById('navTechnicianReportsBtn');
+            if (technicianNav) technicianNav.style.display = hasPermission('menus.technician_reports') && hasPermission('reports.technicians') ? '' : 'none';
             setVisibleByPermission('navLogsBtn', 'menus.logs');
             setVisibleByPermission('navAccountBtn', 'menus.account');
         }
@@ -352,6 +359,7 @@ const API_URL = '/api';
                 lookups: 'lookups.view',
                 archive: 'archive.view',
                 reports: 'reports.view',
+                technicianReports: 'reports.technicians',
                 logs: 'logs.view',
                 account: 'account.change_password'
             };
@@ -362,7 +370,7 @@ const API_URL = '/api';
             }
 
             activePage = page;
-            ['home', 'users', 'lookups', 'archive', 'reports', 'logs', 'account'].forEach(name => {
+            ['home', 'users', 'lookups', 'archive', 'reports', 'technicianReports', 'logs', 'account'].forEach(name => {
                 const section = document.getElementById(`${name}Page`);
                 if (section) section.classList.toggle('hidden', page !== name);
             });
@@ -373,6 +381,7 @@ const API_URL = '/api';
                 lookups: 'navLookupsBtn',
                 archive: 'navArchiveBtn',
                 reports: 'navReportsBtn',
+                technicianReports: 'navTechnicianReportsBtn',
                 logs: 'navLogsBtn',
                 account: 'navAccountBtn'
             };
@@ -395,6 +404,7 @@ const API_URL = '/api';
             let refreshed = false;
             try {
                 if (page === 'home' || page === 'archive' || page === 'reports') refreshed = await loadOrders(silent);
+                if (page === 'technicianReports') refreshed = await loadTechnicianReport(silent);
                 if (page === 'users') refreshed = await loadUsers(silent);
                 if (page === 'lookups') refreshed = await loadLookups(lookupActiveType, silent);
                 if (page === 'logs') {
@@ -2800,6 +2810,73 @@ const API_URL = '/api';
             renderReports();
         }
 
+        let technicianReportRange = null;
+        let technicianReportRequest = 0;
+        function setTechnicianReportMonth() {
+            const parts = getCurrentReportBaseParts();
+            const start = makeJalaliDate(parts.year, parts.month, 1);
+            const end = makeJalaliDate(parts.year, parts.month, getJalaliMonthLength(parts.year, parts.month));
+            setSegmentedJalaliDate('tech_report_start_date', start);
+            setSegmentedJalaliDate('tech_report_end_date', end);
+            technicianReportRange = {start,end};
+        }
+        async function applyTechnicianReportRange() {
+            const start = readSegmentedJalaliDate('tech_report_start_date');
+            const end = readSegmentedJalaliDate('tech_report_end_date');
+            if (!start || !end || !parseJalaliDateValue(start) || !parseJalaliDateValue(end) || start > end) {
+                showAppToast('بازه تاریخ گزارش معتبر نیست.','error'); return;
+            }
+            technicianReportRange = {start,end};
+            if(await loadTechnicianReport())updateLastRefreshTime();
+        }
+        async function technicianReportCurrentMonth() {
+            if(!currentServerDatePart)await refreshCurrentServerDatePart();
+            setTechnicianReportMonth();
+            if(await loadTechnicianReport())updateLastRefreshTime();
+        }
+        async function loadTechnicianReport(silent=false) {
+            if (!hasPermission('reports.technicians')) return false;
+            if (!technicianReportRange) {
+                if(!currentServerDatePart)await refreshCurrentServerDatePart();
+                setTechnicianReportMonth();
+            }
+            const requestId=++technicianReportRequest, token=authToken, range=technicianReportRange;
+            const root=document.getElementById('technicianReportResults');
+            const status=document.getElementById('technicianReportStatus');
+            if(!silent)status.textContent='در حال دریافت گزارش...';
+            try {
+                const params=new URLSearchParams(range);
+                const response=await apiFetch(API_URL+'/reports/technicians?'+params,{cache:'no-store'});
+                const data=await response.json();
+                if(requestId!==technicianReportRequest||token!==authToken||activePage!=='technicianReports'||!hasPermission('reports.technicians'))return false;
+                if(!response.ok||!Array.isArray(data.technicians))throw Error(data.error||'دریافت گزارش ناموفق بود.');
+                renderTechnicianReport(data);
+                status.textContent='بازه فعالیت: '+range.start+' تا '+range.end;
+                return true;
+            } catch(err){
+                if(requestId===technicianReportRequest&&token===authToken&&activePage==='technicianReports'){
+                    status.textContent=err.message||'دریافت گزارش ناموفق بود.';
+                    if(!silent)root.replaceChildren();
+                }
+                return false;
+            }
+        }
+        function renderTechnicianReport(data){
+            const rows=data.technicians, summary=data.summary||{},coverage=data.coverage||{};
+            const num=n=>Number(n||0).toLocaleString('fa-IR');
+            const maxSerial=Math.max(1,...rows.map(r=>Number(r.serial_count)||0));
+            const maxInvoice=Math.max(1,...rows.map(r=>Number(r.invoice_count)||0));
+            const cards=[['تکنسین‌های دارای فعالیت',summary.active_technicians],['سریال‌های ثبت‌شده یکتا',summary.unique_serials],['فاکتورهای دارای فعالیت یکتا',summary.unique_invoices],['تعداد تکنسین‌ها',summary.technician_count]];
+            const bar=(n,max,kind)=>'<div class="technician-report-metric"><div class="technician-report-track"><div class="technician-report-fill '+kind+'" style="width:'+Math.min(100,Math.max(0,Number(n)||0)/max*100)+'%"></div></div><strong>'+num(n)+'</strong></div>';
+            const rowHtml=rows.map((r,i)=>'<tr><td>'+num(i+1)+'</td><td><strong>'+escapeHtml(r.full_name)+'</strong>'+(!r.is_active?' <small class="technician-report-inactive">غیرفعال</small>':'')+'</td><td>'+bar(r.serial_count,maxSerial,'serial')+'</td><td>'+bar(r.invoice_count,maxInvoice,'invoice')+'</td></tr>').join('');
+            const note=(coverage.legacy_serial_events?' · '+num(coverage.legacy_serial_events)+' رویداد سریال از سوابق قدیمی استخراج شده است.':'')+(coverage.unresolved_assignments?' · '+num(coverage.unresolved_assignments)+' انتساب نامشخص به شخصی نسبت داده نشد.':'');
+            const content='<div class="reports-summary-grid">'+cards.map(([label,n])=>'<div class="report-summary-card"><div class="report-summary-label">'+label+'</div><div class="report-summary-value">'+num(n)+'</div></div>').join('')+'</div>'+
+                '<div class="report-chart-card"><div class="report-chart-head"><div><div class="report-chart-title">مقایسه فعالیت تکنسین‌ها</div><div class="report-chart-subtitle">مرتب‌شده بر اساس تعداد سریال، سپس تعداد فاکتور</div></div></div>'+
+                (rows.length?'<div class="technician-report-table-wrap"><table class="technician-report-table"><thead><tr><th>ردیف</th><th>تکنسین</th><th>سریال ثبت‌شده</th><th>فاکتور دارای فعالیت</th></tr></thead><tbody>'+rowHtml+'</tbody></table></div>':'<div class="report-empty-state">تکنسینی برای نمایش وجود ندارد.</div>')+
+                '<p class="technician-report-note">مبنای گزارش تاریخ فعالیت ثبت‌شده است. سریال‌ها به ثبت‌کننده و فاکتورها به تکنسین دارای فعالیت فنی یا ثبت‌شده به‌عنوان فعال در تاریخچه نسبت داده می‌شوند. هر سریال در هر فاکتور و هر فاکتور برای هر تکنسین یک‌بار شمارش می‌شود. جمع یکتا ممکن است کمتر از مجموع ردیف‌ها باشد. سوابق فاقد ثبت‌کننده یا رویداد قابل انتساب و تخصیص‌های بدون رویداد در بازه قابل شمارش نیستند.'+note+'</p></div>';
+            PortalLiveRefresh.patchHtml(document.getElementById('technicianReportResults'),content);
+        }
+
         const REPORT_DRILL_LEVELS = [
             {
                 key: 'status',
@@ -3984,7 +4061,7 @@ const API_URL = '/api';
             if (!await loadCurrentUser() || !currentUser) return false;
             if (!PortalLiveRefresh.sameData(previous,currentUser)) {
                 applySecurityUI();
-                const required = {home:'orders.view',archive:'archive.view',reports:'reports.view',logs:'logs.view',users:'users.view',lookups:'lookups.view',account:'account.change_password'}[activePage];
+                const required = {home:'orders.view',archive:'archive.view',reports:'reports.view',technicianReports:'reports.technicians',logs:'logs.view',users:'users.view',lookups:'lookups.view',account:'account.change_password'}[activePage];
                 if (required && !hasPermission(required) && activePage !== 'home') showPage('home');
                 if (!anyModalOpen()) renderAccountSettings();
             }
@@ -4013,7 +4090,7 @@ const API_URL = '/api';
                 if (all || orders) liveMediaPending = true;
                 const page = activePage;
                 if (all || kinds.has('page') || (['home','archive','reports'].includes(page) && (orders || lookups || users)) ||
-                    (page === 'logs' && logs) || (page === 'users' && users) || (page === 'lookups' && lookups) || (page === 'account' && users)) {
+                    (page === 'technicianReports' && (orders || users || logs)) || (page === 'logs' && logs) || (page === 'users' && users) || (page === 'lookups' && lookups) || (page === 'account' && users)) {
                     await refreshPageData(page,true);
                 }
                 if (authToken !== token) return;
