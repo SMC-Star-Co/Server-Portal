@@ -60,8 +60,6 @@ const API_URL = '/api';
             { code: 'lookups.priority', name: 'جابه‌جایی ترتیب اطلاعات پایه', group: 'اطلاعات پایه' }
         ];
         const DEFAULT_ALL_PERMISSIONS = DEFAULT_SECURITY_PERMISSIONS.reduce((acc, item) => ({ ...acc, [item.code]: true }), {});
-        DEFAULT_ALL_PERMISSIONS['menus.technician_reports'] = false;
-        DEFAULT_ALL_PERMISSIONS['reports.technicians'] = false;
         const DEFAULT_SECURITY_ROLE_DEFAULTS = {
             admin: DEFAULT_ALL_PERMISSIONS,
             technician: {
@@ -2864,7 +2862,7 @@ const API_URL = '/api';
             }
         }
         function renderTechnicianReport(data){
-            const rows=data.technicians, summary=data.summary||{},coverage=data.coverage||{};
+            const rows=data.technicians, summary=data.summary||{};
             const num=n=>Number(n||0).toLocaleString('fa-IR');
             const maxSerial=Math.max(1,...rows.map(r=>Number(r.serial_count)||0));
             const maxInvoice=Math.max(1,...rows.map(r=>Number(r.invoice_count)||0));
@@ -2873,9 +2871,9 @@ const API_URL = '/api';
             const rowHtml=rows.map((r,i)=>'<tr><td>'+num(i+1)+'</td><td><strong>'+escapeHtml(r.full_name)+'</strong>'+(!r.is_active?' <small class="technician-report-inactive">غیرفعال</small>':'')+'</td><td>'+bar(r.serial_count,maxSerial,'serial')+'</td><td>'+bar(r.invoice_count,maxInvoice,'invoice')+'</td></tr>').join('');
             const note=(coverage.legacy_serial_events?' · '+num(coverage.legacy_serial_events)+' رویداد سریال از سوابق قدیمی استخراج شده است.':'')+(coverage.unresolved_assignments?' · '+num(coverage.unresolved_assignments)+' انتساب نامشخص به شخصی نسبت داده نشد.':'');
             const content='<div class="reports-summary-grid">'+cards.map(([label,n])=>'<div class="report-summary-card"><div class="report-summary-label">'+label+'</div><div class="report-summary-value">'+num(n)+'</div></div>').join('')+'</div>'+
-                '<div class="report-chart-card"><div class="report-chart-head"><div><div class="report-chart-title">مقایسه فعالیت تکنسین‌ها</div><div class="report-chart-subtitle">مرتب‌شده بر اساس تعداد سریال، سپس تعداد فاکتور</div></div></div>'+
+                '<div class="report-chart-card"><div class="report-chart-head"><div><div class="report-chart-title">مقایسه فعالیت تکنسین‌ها</div></div></div>'+
                 (rows.length?'<div class="technician-report-table-wrap"><table class="technician-report-table"><thead><tr><th>ردیف</th><th>تکنسین</th><th>سریال ثبت‌شده</th><th>فاکتور دارای فعالیت</th></tr></thead><tbody>'+rowHtml+'</tbody></table></div>':'<div class="report-empty-state">تکنسینی برای نمایش وجود ندارد.</div>')+
-                '<p class="technician-report-note">مبنای گزارش تاریخ فعالیت ثبت‌شده است. سریال‌ها به ثبت‌کننده و فاکتورها به تکنسین دارای فعالیت فنی یا ثبت‌شده به‌عنوان فعال در تاریخچه نسبت داده می‌شوند. هر سریال در هر فاکتور و هر فاکتور برای هر تکنسین یک‌بار شمارش می‌شود. جمع یکتا ممکن است کمتر از مجموع ردیف‌ها باشد. سوابق فاقد ثبت‌کننده یا رویداد قابل انتساب و تخصیص‌های بدون رویداد در بازه قابل شمارش نیستند.'+note+'</p></div>';
+                '</div>';
             PortalLiveRefresh.patchHtml(document.getElementById('technicianReportResults'),content);
         }
 

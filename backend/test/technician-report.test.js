@@ -9,6 +9,16 @@ test('structured serial additions ignore reordered and removed serials',()=>{
   assert.deepEqual(addedSerials('a,b','b'),[]);
   assert.deepEqual(readAddedSerials({lines:['سریال ثبت‌شده: A','سریال حذف‌شده: B','بعد: C']}),['A']);
 });
+test('technicians retain configured display order even when activity counts differ',()=>{
+  const orderedUsers=[users[2],users[1],users[0]];
+  const result=buildTechnicianReport(orderedUsers,[
+    log(1,'10','order.serials_updated',{serials_added:['A','B','C']}),
+    log(1,'11','order.status_changed'),
+    log(1,'12','order.technical_note_created')
+  ]);
+  assert.deepEqual(result.technicians.map(r=>r.id),[3,2,1]);
+  assert.deepEqual(result.technicians.map(r=>r.serial_count),[0,0,3]);
+});
 test('actual actor, unique order IDs, assigned technicians, zero rows and historical logs',()=>{
   const result=buildTechnicianReport(users,[
     log(1,'10','order.serials_updated',{serials_added:['A','B']}),
@@ -37,20 +47,23 @@ test('API gates access and filters inclusive date range with bound parameters',a
   const denied=reply();await handler({allowed:false},denied);assert.equal(denied.status,403);assert.equal(queries.length,0);
   const invalid=reply();await handler({allowed:true,query:{start:'1405/09/20',end:'1405/09/01'}},invalid);assert.equal(invalid.status,400);
   const result=await handler({allowed:true,query:{start:'1405/09/01',end:'1405/09/30'}},reply());
-  assert.equal(result.summary.unique_invoices,0);assert.deepEqual(queries[1].args.slice(1),['1405/09/01','1405/09/30~']);
+  assert.equal(result.summary.unique_invoices,0);
+  assert.match(queries[0].sql,/display_order ASC, full_name ASC, id ASC/);
+  assert.deepEqual(queries[1].args.slice(1),['1405/09/01','1405/09/30~']);
   assert.equal(validDate('1405/07/31'),false);
 });
 
-test('technician activity menu and report permissions are disabled by default for every role',()=>{
+test('technician activity menu and report permissions default on for admins only',()=>{
   for(const {code} of USER_ROLES){
     const permissions=normalizePermissions(code,{});
-    assert.equal(permissions['menus.technician_reports'],false,code+' menu permission');
-    assert.equal(permissions['reports.technicians'],false,code+' report permission');
+    const expected=code==='admin';
+    assert.equal(permissions['menus.technician_reports'],expected,code+' menu permission');
+    assert.equal(permissions['reports.technicians'],expected,code+' report permission');
   }
-  const explicitlyGranted=normalizePermissions('admin',{
-    'menus.technician_reports':true,
-    'reports.technicians':true
+  const explicitlyDisabled=normalizePermissions('admin',{
+    'menus.technician_reports':false,
+    'reports.technicians':false
   });
-  assert.equal(explicitlyGranted['menus.technician_reports'],true);
-  assert.equal(explicitlyGranted['reports.technicians'],true);
+  assert.equal(explicitlyDisabled['menus.technician_reports'],false);
+  assert.equal(explicitlyDisabled['reports.technicians'],false);
 });

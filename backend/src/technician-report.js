@@ -54,8 +54,8 @@ function buildTechnicianReport(users,logs){
       }
     }
   }
-  const technicians=[...rows.values()].map(r=>({id:r.id,full_name:r.full_name,is_active:r.is_active,serial_count:r.serials.size,invoice_count:r.invoices.size}))
-    .sort((a,b)=>b.serial_count-a.serial_count||b.invoice_count-a.invoice_count||a.full_name.localeCompare(b.full_name,'fa'));
+  // Preserve the display_order supplied by the technician list query.
+  const technicians=[...rows.values()].map(r=>({id:r.id,full_name:r.full_name,is_active:r.is_active,serial_count:r.serials.size,invoice_count:r.invoices.size}));
   return {technicians,summary:{active_technicians:technicians.filter(r=>r.serial_count||r.invoice_count).length,
     unique_serials:globalSerials.size,unique_invoices:globalInvoices.size,technician_count:technicians.length},
     coverage:{legacy_serial_events:legacySerialEvents,unresolved_assignments:unresolvedAssignments}};
@@ -66,7 +66,7 @@ function registerTechnicianReport(fastify,{pool,requirePermission}){
     const {start,end}=request.query||{};
     if(!validDate(start)||!validDate(end)||start>end)return reply.code(400).send({error:'بازه تاریخ گزارش معتبر نیست.'});
     try{
-      const result=await pool.query("SELECT id,username,full_name,is_active FROM app_users WHERE role='technician' OR COALESCE(roles,jsonb_build_array(role)) ? 'technician'");
+      const result=await pool.query("SELECT id,username,full_name,is_active,display_order FROM app_users WHERE role='technician' OR COALESCE(roles,jsonb_build_array(role)) ? 'technician' ORDER BY display_order ASC, full_name ASC, id ASC");
       const logs=await pool.query("SELECT user_id,entity_id,action_type,details FROM activity_logs WHERE entity_type='order' AND action_type=ANY($1::text[]) AND created_at_jalali >= $2 AND created_at_jalali < $3 ORDER BY id",[TECH_ACTIONS,start,end+'~']);
       return buildTechnicianReport(result.rows,logs.rows);
     }catch(err){

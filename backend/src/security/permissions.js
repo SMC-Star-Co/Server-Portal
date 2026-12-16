@@ -50,9 +50,7 @@ const ALL_PERMISSIONS = PERMISSION_CODES.reduce((acc, code) => ({ ...acc, [code]
 
 const ROLE_DEFAULT_PERMISSIONS = {
   admin: {
-    ...ALL_PERMISSIONS,
-    'menus.technician_reports': false,
-    'reports.technicians': false
+    ...ALL_PERMISSIONS
   },
   technician: {
     'menus.home': true,

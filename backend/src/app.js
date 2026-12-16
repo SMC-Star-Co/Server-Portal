@@ -614,6 +614,24 @@ async function syncUsersSecurity(client) {
       AND (app_users.display_order IS NULL OR app_users.display_order = 0)
   `);
 
+  // Migrate untouched admin defaults from the release where technician reports
+  // were disabled by default. Preserve admins who customized other permissions.
+  await client.query(`
+    UPDATE app_users
+    SET permissions = COALESCE(permissions, '{}'::jsonb) || '{"menus.technician_reports": true, "reports.technicians": true}'::jsonb,
+        updated_at = NOW()
+    WHERE (role = 'admin' OR COALESCE(roles, jsonb_build_array(role)) ? 'admin')
+      AND jsonb_typeof(permissions) = 'object'
+      AND permissions->'menus.technician_reports' = 'false'::jsonb
+      AND permissions->'reports.technicians' = 'false'::jsonb
+      AND NOT EXISTS (
+        SELECT 1
+        FROM jsonb_each(COALESCE(app_users.permissions, '{}'::jsonb)) AS permission(key, value)
+        WHERE permission.key NOT IN ('menus.technician_reports', 'reports.technicians')
+          AND permission.value <> 'true'::jsonb
+      )
+  `);
+
   const users = await client.query('SELECT id, role, roles, permissions FROM app_users');
   for (const user of users.rows) {
     const roles = normalizeRoles(user.roles && Array.isArray(user.roles) ? user.roles : [user.role]);
