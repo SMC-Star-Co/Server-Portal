@@ -39,6 +39,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
     volumes:
       - /root/portal-media:/app/media
+      - ./frontend:/app/frontend:ro
 
   document:
     build: ./document-preview

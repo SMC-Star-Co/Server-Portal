@@ -4,6 +4,7 @@ const { pool } = require('./config/database');
 const { registerInvoiceMedia, initMediaTable, cleanMedia } = require('./invoice-media');
 const { registerTechnicianReport, addedSerials } = require('./technician-report');
 const { realtimeClients, broadcastRealtimeEvent } = require('./realtime/events');
+const { createAppVersionTracker } = require('./app-version');
 const {
   USER_ROLES,
   USER_ROLE_CODES,
@@ -817,10 +818,30 @@ fastify.addHook('preHandler', async (request, reply) => {
   if (request.method === 'OPTIONS') return;
   if (!request.url.startsWith('/api/')) return;
   if (request.url.startsWith('/api/auth/login')) return;
+  // Public, non-sensitive asset fingerprint allows the login page to auto-update.
+  if (request.url.split('?')[0] === '/api/app-version') return;
   // Short-lived random media tickets are issued only after authenticated access; video leases renew on range requests.
   if (request.url.startsWith('/api/media-transfer/')) return;
   await authenticateRequest(request, reply);
 });
+
+const appVersionTracker = createAppVersionTracker({
+  broadcast: broadcastRealtimeEvent,
+  logger: fastify.log
+});
+fastify.get('/api/app-version', async (request, reply) => {
+  reply.header('Cache-Control', 'no-store, max-age=0');
+  try {
+    const version = await appVersionTracker.getVersion();
+    return { version };
+  } catch (err) {
+    request.log.error({ err }, 'App version is unavailable');
+    return reply.code(503).send({ error: 'App version unavailable' });
+  }
+});
+fastify.addHook('onClose', async () => appVersionTracker.stop());
+// Establish a fingerprint on startup, before any later file changes.
+appVersionTracker.check().catch(err => fastify.log.warn({ err }, 'Initial app version unavailable'));
 
 registerInvoiceMedia(fastify, { pool, requirePermission, broadcastRealtimeEvent });
 registerTechnicianReport(fastify, { pool, requirePermission });

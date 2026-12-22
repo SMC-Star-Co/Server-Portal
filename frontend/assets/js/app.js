@@ -4158,6 +4158,8 @@ const API_URL = '/api';
                     arm();
                     if (event.type === 'connected') {
                         liveRetryDelay = 1000; liveStatus('connected'); queueLiveRefresh('all');
+                    } else if (event.type === 'app.version_changed') {
+                        window.PortalAutoUpdate?.checkNow();
                     } else if (event.type !== 'heartbeat') queueLiveRefresh(event.type);
                 });
                 while (liveConnection === controller) {
