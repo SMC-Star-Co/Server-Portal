@@ -28,6 +28,7 @@ services:
     environment:
       DOCUMENT_PREVIEW_URL: http://document:3001
       NODE_ENV: production
+      PORTAL_FRONTEND_PATH: /app/frontend
       APP_TIME_ZONE: ${APP_TIME_ZONE}
       DATABASE_HOST: db
       DATABASE_PORT: ${DATABASE_PORT}

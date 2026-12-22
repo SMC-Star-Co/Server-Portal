@@ -37,4 +37,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose --env-file .env.example config --quiet
       - name: Validate active Nginx configuration
-        run: docker run --rm -v "$PWD/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine nginx -t
+        # GitHub Actions has no Compose network; supply a resolver for app.
+        run: docker run --rm --add-host app:127.0.0.1 -v "$PWD/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine nginx -t

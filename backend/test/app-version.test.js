@@ -76,6 +76,7 @@ test('project wiring mounts frontend read-only and bypasses authentication for s
   const compose=fs.readFileSync(path.join(__dirname,'../../docker-compose.yml'),'utf8');
   const app=fs.readFileSync(path.join(__dirname,'../src/app.js'),'utf8');
   assert.match(compose,/\.\/frontend:\/app\/frontend:ro/);
+  assert.match(compose,/PORTAL_FRONTEND_PATH:\s*\/app\/frontend/);
   assert.match(app,/fastify\.get\('\/api\/app-version'/);
   assert.match(app,/request\.url\.split\('\?'\)\[0\] === '\/api\/app-version'/);
   assert.match(app,/Cache-Control', 'no-store, max-age=0'/);
