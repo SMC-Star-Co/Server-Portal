@@ -86,13 +86,14 @@ test('an unsaved form prevents refresh even after focus moves elsewhere',async()
   assert.equal(b.reloads,1);
 });
 
-test('login/refresh implementation ships a visible development test box',()=>{
-  assert.match(html,/id="developTestToast"[^>]*>توست Develop</);
+test('trial box has been removed and automatic refresh remains enabled',()=>{
+  assert.doesNotMatch(html,/id="developTestToast"/);
+  assert.doesNotMatch(html,/توست Develop/);
   assert.match(html,/assets\/js\/auto-update\.js/);
   assert.ok(html.indexOf('assets/js/app.js') < html.indexOf('assets/js/auto-update.js'));
   assert.match(app,/event\.type === 'app\.version_changed'/);
   assert.match(app,/PortalAutoUpdate\?\.checkNow\(\)/);
-  assert.match(read('frontend/assets/css/app.css'),/\.develop-test-toast/);
+  assert.doesNotMatch(read('frontend/assets/css/app.css'),/\.develop-test-toast/);
 });
 
 test('nginx reload does not replay old CSS, JS or HTML from browser cache',()=>{

@@ -3943,22 +3943,6 @@
 .technician-report-note{font-size:11px;color:#64748b;line-height:1.9;margin:14px 0 0;}
 
 
-/* Runtime deployment test indicator. Remove when the user approves auto-updates. */
-.develop-test-toast {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 11px 18px;
-    margin: 0 0 14px;
-    color: #1e40af;
-    border: 1px solid #93c5fd;
-    background: #eff6ff;
-    border-radius: 14px;
-    box-shadow: 0 5px 16px rgba(37, 99, 235, .08);
-    font-size: 13px;
-    font-weight: 900;
-}
-
 /* A deferred update must be visible without covering the form being edited. */
 .portal-update-notice {
     position: fixed;
