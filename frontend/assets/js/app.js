@@ -3765,6 +3765,14 @@ const API_URL = '/api';
             });
         }
 
+        // Empty month, filtered status and search each have a distinct explanation.
+        function getHomeEmptyState(hasSearch, hasMonthOrders, hasStatusFilter) {
+            if (hasSearch) return {icon: 'search', title: 'موردی برای نمایش پیدا نشد', description: 'عبارت جستجو یا فیلتر وضعیت را تغییر دهید.'};
+            if (!hasMonthOrders) return {icon: 'calendar', title: 'هنوز فاکتوری در ماه جاری ثبت نشده است', description: 'با ثبت اولین فاکتور این ماه، اطلاعات آن در همین صفحه نمایش داده می‌شود. فاکتورهای ماه‌های قبل در بخش بایگانی در دسترس هستند.'};
+            if (hasStatusFilter) return {icon: 'list-filter', title: 'فاکتوری با وضعیت انتخاب‌شده وجود ندارد', description: 'برای مشاهده سایر فاکتورهای ماه جاری، فیلتر وضعیت را تغییر دهید.'};
+            return {icon: 'archive', title: 'هنوز فاکتوری برای نمایش وجود ندارد', description: 'فاکتورهای ماه‌های قبل در بخش بایگانی در دسترس هستند.'};
+        }
+
         function renderOrders() {
             updateStats();
             updateFilterButtons();
@@ -3782,13 +3790,22 @@ const API_URL = '/api';
             let output = '';
 
             if (filteredOrders.length === 0) {
-                PortalLiveRefresh.patchHtml(container, `
-                    <div class="empty-state">
-                        <div class="empty-icon"><span data-portal-icon="archive"></span></div>
-                        <div class="text-slate-800 font-black text-lg mb-2">موردی برای نمایش پیدا نشد</div>
-                        <div class="text-sm">عبارت جستجو یا فیلتر وضعیت را تغییر دهید.</div>
-                    </div>
-                `);
+                const currentMonth = currentServerDatePart.slice(0, 7);
+                const hasMonthOrders = allOrdersData.some(order =>
+                    currentMonth && getOrderDatePart(order).startsWith(currentMonth + '/')
+                );
+                const empty = getHomeEmptyState(
+                    Boolean(normalizeText(searchQuery).trim()),
+                    hasMonthOrders,
+                    activeStatusFilter !== 'All'
+                );
+                PortalLiveRefresh.patchHtml(container,
+                    '<div class="empty-state" role="status">' +
+                    '<div class="empty-icon"><span data-portal-icon="' + empty.icon + '"></span></div>' +
+                    '<div class="text-slate-800 font-black text-lg mb-2">' + empty.title + '</div>' +
+                    '<div class="text-sm">' + empty.description + '</div>' +
+                    '</div>'
+                );
                 return;
             }
 

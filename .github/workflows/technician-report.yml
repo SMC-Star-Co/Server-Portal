@@ -16,6 +16,7 @@ jobs:
           node-version: '24'
       - run: node --check frontend/assets/js/app.js
       - run: node --test frontend/test/technician-report-ui.test.cjs
+      - run: node --test frontend/test/home-empty-state.test.cjs
   backend:
     name: Technician report API and permissions regression
     runs-on: ubuntu-latest

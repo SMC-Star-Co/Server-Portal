@@ -693,6 +693,14 @@
             box-shadow: var(--shadow-card);
         }
 
+        /* Home empty/search/error cards follow the same full-width layout as invoice cards. */
+        #homePage #groupedTableContainer > .empty-state {
+            width: 100%;
+            max-width: none;
+            min-width: 0;
+            box-sizing: border-box;
+        }
+
         .empty-icon {
             font-size: 44px;
             margin-bottom: 8px;
