@@ -42,10 +42,12 @@ test('legacy upload/edit/delete permissions are migrated without privilege escal
   assert.equal(normalizePermissions(['technician'],{...all,'orders.media':false})['orders.media'],false);
 });
 
-test('printed invoice proof OCR matches only the exact invoice number and normalizes Persian digits',()=>{
+test('printed invoice proof OCR matches Persian, Arabic and Latin digits including spaced OCR output',()=>{
   assert.equal(normalizeInvoiceDigits('فاکتور ۱۲۳۴۵'), '12345');
   assert.equal(invoiceNumberDetected('Invoice No: 12345', '12345'), true);
-  assert.equal(invoiceNumberDetected('شماره ۱۲۳۴۵', '12345'), true);
+  assert.equal(invoiceNumberDetected('شماره فاکتور: ۱۲۳۴۵', '12345'), true);
+  assert.equal(invoiceNumberDetected('رقم الفاتورة ١٢٣٤٥', '12345'), true);
+  assert.equal(invoiceNumberDetected('شماره: 1 2 3 4 5', '12345'), true);
   assert.equal(invoiceNumberDetected('Invoice No: 9123456', '12345'), false);
   assert.equal(invoiceNumberDetected('Invoice No: 1234', '12345'), false);
   assert.equal(invoiceNumberDetected('Invoice No: 12345', '54321'), false);
