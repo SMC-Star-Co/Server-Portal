@@ -168,7 +168,7 @@ async function readInvoiceNumberFromImage(filePath) {
   try {
     // Correct phone-camera rotation, reduce shadows, enlarge small Persian numerals,
     // and improve contrast before asking OCR to read the whole printed page.
-    await execFileAsync('convert',[
+    await execFileAsync('magick',[
       filePath,'-auto-orient','-deskew','40%','-colorspace','Gray',
       '-resize','220%','-contrast-stretch','1%x1%','-sharpen','0x1',
       '-strip',preparedPath
