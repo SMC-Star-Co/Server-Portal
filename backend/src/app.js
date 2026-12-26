@@ -1688,7 +1688,7 @@ fastify.patch('/api/orders/:id', async (request, reply) => {
     if (serialSet.size !== requestedSerials.length) return reply.status(400).send({ error: 'ثبت سریال تکراری برای یک فاکتور مجاز نیست.' });
     const expectedQuantity = Number(beforeOrder.quantity || 0);
     if (requestedSerials.length > expectedQuantity) return reply.status(409).send({ error: 'تعداد سریال‌ها نمی‌تواند بیشتر از تعداد سرورهای فاکتور باشد.' });
-    if (body.status === 'Completed') {
+    if (body.status === 'Completed' || beforeOrder.status === 'Completed') {
       if (requestedSerials.length !== expectedQuantity) return reply.status(409).send({ error: 'برای تکمیل فاکتور، تعداد سریال‌های ثبت‌شده باید دقیقاً برابر تعداد سرورها باشد.' });
       const media = await pool.query("SELECT media_scope,serial_number,proof_verified,proof_invoice_number FROM invoice_media WHERE order_id=$1",[id]);
       const missing = requestedSerials.filter(serial => !media.rows.some(file => file.media_scope==='serial' && String(file.serial_number||'').toUpperCase()===serial.toUpperCase()));

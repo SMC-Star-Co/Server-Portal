@@ -154,6 +154,14 @@ function normalizeInvoiceDigits(value) {
   const map={'۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9','٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
   return String(value||'').replace(/[۰-۹٠-٩]/g,digit=>map[digit]).toUpperCase().replace(/[^A-Z0-9]/g,'');
 }
+function invoiceNumberDetected(ocrText, expectedValue) {
+  const expected=normalizeInvoiceDigits(expectedValue);
+  if(!expected)return false;
+  const digitsMap={'۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9','٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
+  const normalized=String(ocrText||'').replace(/[۰-۹٠-٩]/g,digit=>digitsMap[digit]).toUpperCase();
+  const pattern=expected.split('').join('[^A-Z0-9]*');
+  return new RegExp('(^|[^A-Z0-9])'+pattern+'([^A-Z0-9]|$)').test(normalized);
+}
 async function readInvoiceNumberFromImage(filePath) {
   const {stdout}=await execFileAsync('tesseract',[filePath,'stdout','-l','eng','--psm','6'],{timeout:25000,maxBuffer:1024*1024,encoding:'utf8'});
   return String(stdout||'');
@@ -326,9 +334,7 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
       if(scope==='invoice-proof'){
         let ocrText='';
         try{ocrText=await readInvoiceNumberFromImage(temp);}catch(error){request.log.warn({err:error},'Invoice proof OCR failed');}
-        const expected=normalizeInvoiceDigits(order.rows[0].invoice_number);
-        const tokens=String(ocrText).replace(/[۰-۹٠-٩]/g,digit=>({'۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9','٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'}[digit])).toUpperCase().match(/[A-Z0-9]+/g)||[];
-        if(!expected||!tokens.some(token=>normalizeInvoiceDigits(token)===expected))return fail(reply,422,'شماره فاکتور در تصویر خوانا نیست یا با شماره ثبت‌شده مطابقت ندارد. تصویر واضح‌تری بارگذاری کنید.');
+        if(!invoiceNumberDetected(ocrText,order.rows[0].invoice_number))return fail(reply,422,'شماره فاکتور در تصویر خوانا نیست یا با شماره ثبت‌شده مطابقت ندارد. تصویر واضح‌تری بارگذاری کنید.');
         proofInvoiceNumber=String(order.rows[0].invoice_number||'').trim();
       }
       const sourceHash=hash.digest('hex');

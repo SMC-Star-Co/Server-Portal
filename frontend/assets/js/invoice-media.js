@@ -1,7 +1,7 @@
 // Technical media UI: isolated from invoice details, serial editing and existing permissions.
 const invoiceMedia = {
   orderId: null, invoice: '', canUpload: false, canEdit: false, canDelete: false, serials: [], files: [],
-  generation: 0, uploading: false, uploadScope: 'serial', view: 'serial',
+  generation: 0, uploading: false, uploadScope: 'serial', proofUpload: false, view: 'serial',
   urls: new Set(), thumbnailObserver: null, activeSerial: null,
   pending: {serial:[], invoice:[]}, pendingSerial: null,
   abortController: null, uploadCancelled: false, editingFile: null, editSaving: false,
@@ -169,14 +169,16 @@ function selectMediaSerialGallery(serial, fromGallery = false) {
 }
 function setInvoiceMediaUploadScope(scope) {
   if(invoiceMedia.uploading) return;
+  invoiceMedia.proofUpload = scope === 'proof';
   invoiceMedia.uploadScope = scope === 'serial' ? 'serial' : 'invoice';
   for (const key of ['invoice','serial']) {
     const chosen = invoiceMedia.uploadScope === key;
     const label = key === 'invoice' ? 'Invoice' : 'Serial';
-    mediaElement('invoiceMediaScope' + label)?.classList.toggle('is-active',chosen);
+    mediaElement('invoiceMediaScope' + label)?.classList.toggle('is-active',chosen && !invoiceMedia.proofUpload);
     const panel = mediaElement('invoiceMedia' + label + 'Panel');
     if (panel) panel.hidden = !chosen;
   }
+  mediaElement('invoiceMediaScopeProof')?.classList.toggle('is-active',invoiceMedia.proofUpload);
   updateInvoiceMediaTarget();
 }
 function setInvoiceMediaView(view) {
@@ -238,8 +240,8 @@ function renderPendingMediaFiles() {
   if(!list||!summary||!button)return;
   list.replaceChildren();
   const total=queue.reduce((sum,file)=>sum+file.size,0);
-  const invalid=queue.some(file=>!file.size||file.size>MEDIA_MAX_BYTES||!MEDIA_EXTENSIONS.has(mediaExt(file.name)));
-  summary.textContent=queue.length ? queue.length+' فایل · '+mediaSize(total)+(invalid?' · فایل نامعتبر در صف':'') : 'هنوز فایلی انتخاب نشده است.';
+  const invalid=queue.some(file=>!file.size||file.size>MEDIA_MAX_BYTES||!MEDIA_EXTENSIONS.has(mediaExt(file.name))||(invoiceMedia.proofUpload&&!['jpg','jpeg','png'].includes(mediaExt(file.name))));
+  summary.textContent=queue.length ? queue.length+' فایل · '+mediaSize(total)+(invalid?' · فایل نامعتبر در صف':'') : (invoiceMedia.proofUpload?'تصویر فاکتور چاپی را انتخاب کنید.':'هنوز فایلی انتخاب نشده است.');
   for(const [index,file] of queue.entries()){
     const row=document.createElement('div');
     row.className='invoice-media-pending-row';
@@ -265,7 +267,7 @@ function renderPendingMediaFiles() {
   }
   const hasSerial=scope!=='serial'||Boolean(mediaElement('invoiceMediaSerialSelect')?.value);
   button.disabled=invoiceMedia.uploading||!queue.length||invalid||!invoiceMedia.canUpload||!hasSerial;
-  for(const id of ['invoiceMediaScopeInvoice','invoiceMediaScopeSerial','invoiceMediaSerialSelect']){
+  for(const id of ['invoiceMediaScopeInvoice','invoiceMediaScopeSerial','invoiceMediaScopeProof','invoiceMediaSerialSelect']){
     const element=mediaElement(id);
     if(element)element.disabled=invoiceMedia.uploading || invoiceMedia.deleting || (id==='invoiceMediaSerialSelect'&&!invoiceMedia.serials.length);
   }
@@ -1136,6 +1138,7 @@ function cancelInvoiceMediaUpload(){
 async function uploadInvoiceMedia() {
   if(!invoiceMedia.canUpload||!invoiceMedia.orderId||invoiceMedia.uploading||invoiceMedia.deleting)return;
   const scope=invoiceMedia.uploadScope;
+  const mediaScope=invoiceMedia.proofUpload?'invoice-proof':scope;
   const serial=scope==='serial'?mediaElement('invoiceMediaSerialSelect').value:'';
   if(scope==='serial'&&!serial)return showAppToast('ابتدا سریال مقصد را انتخاب کنید.');
   const files=invoiceMedia.pending[scope].slice();
@@ -1156,7 +1159,7 @@ async function uploadInvoiceMedia() {
       progress.style.width='0%';
       try{
         const result=await sendMediaBinary({method:'POST',url:API_URL+'/orders/'+orderId+'/media',file,
-          headers:{'X-File-Name':encodeURIComponent(file.name),'X-Media-Scope':scope,
+          headers:{'X-File-Name':encodeURIComponent(file.name),'X-Media-Scope':mediaScope,
             ...(serial?{'X-Media-Serial':serial}:{})},onProgress:value=>{progress.style.width=value+'%'}});
         successful++;if(result.duplicate)duplicates++;
         const queue=invoiceMedia.pending[scope],position=queue.indexOf(file);
