@@ -280,11 +280,6 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     if(!id)return fail(reply,400,'شناسه فاکتور معتبر نیست.');
     const order=await pool.query('SELECT invoice_number,serials FROM orders WHERE id=$1',[id]);
     if(!order.rowCount)return fail(reply,404,'فاکتور یافت نشد.');
-    if(scope==='invoice-proof'){
-      const authClient=await pool.connect();
-      try{if(!await isAuthorizedInvoiceProofUploader(authClient,request.user.id,id))return fail(reply,403,'تصویر فاکتور چاپی فقط توسط تکنسین فعال تخصیص‌یافته به فاکتور یا ادمین قابل بارگذاری است.');}
-      finally{authClient.release();}
-    }
     const result=await attachmentsForOrder(pool,id);
     return {invoice_number:order.rows[0].invoice_number,serials:parseSerials(order.rows[0].serials),
       files:result.rows.map(row=>({...row,created_at_jalali:row.created_at&&!Number.isNaN(new Date(row.created_at).getTime())?toJalaliDateTime(row.created_at):null})),can_upload:canMedia(request.user,'upload'),
@@ -346,6 +341,10 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
         const current=await client.query('SELECT serials,invoice_number FROM orders WHERE id=$1 FOR UPDATE',[id]);
         if(!current.rowCount)throw new Error('INVOICE_MISSING');
         if(serial&&!parseSerials(current.rows[0].serials).includes(serial))throw new Error('SERIAL_MISSING');
+        if(scope==='invoice-proof'){
+          if(!await isAuthorizedInvoiceProofUploader(client,request.user.id,id))throw new Error('PROOF_UPLOADER_NOT_ALLOWED');
+          if(String(current.rows[0].invoice_number||'').trim()!==String(proofInvoiceNumber||''))throw new Error('PROOF_INVOICE_CHANGED');
+        }
         const duplicate=await client.query('SELECT id FROM invoice_media WHERE order_id=$1 AND media_scope=$2 AND COALESCE(serial_number,\'\')=$3 AND source_hash=$4 LIMIT 1',[id,scope,serial||'',sourceHash]);
         if(duplicate.rowCount){
           await client.query('COMMIT');
@@ -368,6 +367,8 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
         if(saved&&!committed)await fsp.unlink(storedPath(finalName)).catch(()=>{});
         if(e.message==='QUOTA_EXCEEDED')return fail(reply,413,'سهمیه فایل‌های فنی تکمیل شده است.');
         if(e.message==='SERIAL_MISSING')return fail(reply,409,'این سریال دیگر در فاکتور موجود نیست.');
+        if(e.message==='PROOF_UPLOADER_NOT_ALLOWED')return fail(reply,403,'بارگذاری تصویر فاکتور فقط توسط تکنسین فعال تخصیص‌یافته به فاکتور یا ادمین مجاز است.');
+        if(e.message==='PROOF_INVOICE_CHANGED')return fail(reply,409,'شماره فاکتور هنگام بارگذاری تغییر کرده است؛ تصویر را دوباره بارگذاری کنید.');
         throw e;
       }finally{client.release();}
     }catch(error){
