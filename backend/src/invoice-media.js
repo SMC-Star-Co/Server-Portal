@@ -10,6 +10,8 @@ const { spawn, execFile } = require('node:child_process');
 const { toJalaliDateTime } = require('./utils/jalali-date');
 const { sendVideoRange, createVideoPreviewCache } = require('./video-preview');
 const { registerDocumentPreview }=require('./document-preview');
+const { promisify } = require('node:util');
+const execFileAsync = promisify(execFile);
 
 const MEDIA_ROOT = process.env.PORTAL_MEDIA_DIR || '/app/media';
 const MAX_BYTES = 500 * 1024 * 1024;
@@ -126,12 +128,14 @@ async function initMediaTable(client) {
   await client.query("ALTER TABLE invoice_media ADD COLUMN IF NOT EXISTS serial_number TEXT");
   await client.query("ALTER TABLE invoice_media ADD COLUMN IF NOT EXISTS sequence_number INTEGER NOT NULL DEFAULT 0");
   await client.query("ALTER TABLE invoice_media ADD COLUMN IF NOT EXISTS download_name TEXT");
+  await client.query("ALTER TABLE invoice_media ADD COLUMN IF NOT EXISTS proof_verified BOOLEAN NOT NULL DEFAULT false");
+  await client.query("ALTER TABLE invoice_media ADD COLUMN IF NOT EXISTS proof_invoice_number TEXT");
   await client.query("CREATE INDEX IF NOT EXISTS invoice_media_order_idx ON invoice_media(order_id,id)");
   await client.query("CREATE UNIQUE INDEX IF NOT EXISTS invoice_media_scope_sequence_idx ON invoice_media(order_id,media_scope,(COALESCE(serial_number,'')),sequence_number) WHERE sequence_number > 0");
 }
 function attachmentsForOrder(client, id) {
   return client.query("SELECT id,original_name,COALESCE(download_name,original_name) AS download_name," +
-    "mime_type,stored_bytes,original_bytes,uploader_name,created_at,media_scope,serial_number,sequence_number," +
+    "mime_type,stored_bytes,original_bytes,uploader_name,created_at,media_scope,serial_number,sequence_number,proof_verified,proof_invoice_number," +
     "thumbnail_name IS NOT NULL AS has_thumbnail FROM invoice_media WHERE order_id=$1 ORDER BY id", [id]);
 }
 function cleanupTickets() {
@@ -146,6 +150,23 @@ function issueTicket(payload) {
   return token;
 }
 function fail(reply,code,message) { return reply.code(code).send({error:message}); }
+function normalizeInvoiceDigits(value) {
+  const map={'۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9','٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
+  return String(value||'').replace(/[۰-۹٠-٩]/g,digit=>map[digit]).toUpperCase().replace(/[^A-Z0-9]/g,'');
+}
+async function readInvoiceNumberFromImage(filePath) {
+  const {stdout}=await execFileAsync('tesseract',[filePath,'stdout','-l','eng','--psm','6'],{timeout:25000,maxBuffer:1024*1024,encoding:'utf8'});
+  return String(stdout||'');
+}
+async function isAuthorizedInvoiceProofUploader(client,userId,orderId) {
+  const user=await client.query('SELECT id,role,roles,full_name,is_active FROM app_users WHERE id=$1',[userId]);
+  if(!user.rowCount||!user.rows[0].is_active)return false;
+  const row=user.rows[0],roles=Array.isArray(row.roles)?row.roles:[row.role];
+  if(row.role==='admin'||roles.includes('admin'))return true;
+  if(row.role!=='technician'&&!roles.includes('technician'))return false;
+  const order=await client.query('SELECT technician_assignments FROM orders WHERE id=$1',[orderId]);
+  return Boolean(order.rows[0]?.technician_assignments?.[row.full_name]);
+}
 function safeDisposition(name) {
   return "attachment; filename=\"download\"; filename*=UTF-8''" + encodeURIComponent(sanitizeName(name));
 }
@@ -251,6 +272,11 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     if(!id)return fail(reply,400,'شناسه فاکتور معتبر نیست.');
     const order=await pool.query('SELECT invoice_number,serials FROM orders WHERE id=$1',[id]);
     if(!order.rowCount)return fail(reply,404,'فاکتور یافت نشد.');
+    if(scope==='invoice-proof'){
+      const authClient=await pool.connect();
+      try{if(!await isAuthorizedInvoiceProofUploader(authClient,request.user.id,id))return fail(reply,403,'تصویر فاکتور چاپی فقط توسط تکنسین فعال تخصیص‌یافته به فاکتور یا ادمین قابل بارگذاری است.');}
+      finally{authClient.release();}
+    }
     const result=await attachmentsForOrder(pool,id);
     return {invoice_number:order.rows[0].invoice_number,serials:parseSerials(order.rows[0].serials),
       files:result.rows.map(row=>({...row,created_at_jalali:row.created_at&&!Number.isNaN(new Date(row.created_at).getTime())?toJalaliDateTime(row.created_at):null})),can_upload:canMedia(request.user,'upload'),
@@ -262,7 +288,8 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     if(!requirePermission(request,reply,'orders.media'))return;
     const id=validId(request.params.id);
     if(!id)return fail(reply,400,'شناسه فاکتور معتبر نیست.');
-    const scope=request.headers['x-media-scope']==='serial'?'serial':'invoice';
+    const requestedScope=String(request.headers['x-media-scope']||'');
+    const scope=requestedScope==='serial'?'serial':requestedScope==='invoice-proof'?'invoice-proof':'invoice';
     const serial=scope==='serial'?canonicalSerial(request.headers['x-media-serial']):null;
     if(scope==='serial'&&!serial)return fail(reply,400,'سریال معتبر انتخاب نشده است.');
     let original='file';
@@ -270,6 +297,7 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     catch{return fail(reply,400,'نام فایل نامعتبر است.');}
     const ext=extension(original),mime=TYPE_MAP[ext];
     if(!mime)return fail(reply,415,'نوع فایل مجاز نیست. عکس، ویدیو، PDF، Word، Excel، PowerPoint و فایل متنی پذیرفته می‌شود.');
+    if(scope==='invoice-proof'&&!['jpg','jpeg','png'].includes(ext))return fail(reply,415,'تصویر فاکتور چاپی باید با فرمت JPG یا PNG باشد.');
     const headerLength=Number(request.headers['content-length']||0);
     if(Number.isFinite(headerLength)&&headerLength>MAX_BYTES)return fail(reply,413,'حداکثر حجم هر فایل ۵۰۰ مگابایت است.');
     const order=await pool.query('SELECT invoice_number,serials FROM orders WHERE id=$1',[id]);
@@ -293,8 +321,17 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     try {
       await pipeline(request.body,monitor,fs.createWriteStream(temp,{flags:'wx',mode:0o600}));
       if(bytes<1)return fail(reply,400,'فایل خالی است.');
-      const sourceHash=hash.digest('hex');
       if(!looksLike(ext,header))return fail(reply,415,'محتوای فایل با نوع انتخاب‌شده مطابقت ندارد.');
+      let proofInvoiceNumber=null;
+      if(scope==='invoice-proof'){
+        let ocrText='';
+        try{ocrText=await readInvoiceNumberFromImage(temp);}catch(error){request.log.warn({err:error},'Invoice proof OCR failed');}
+        const expected=normalizeInvoiceDigits(order.rows[0].invoice_number);
+        const tokens=String(ocrText).replace(/[۰-۹٠-٩]/g,digit=>({'۰':'0','۱':'1','۲':'2','۳':'3','۴':'4','۵':'5','۶':'6','۷':'7','۸':'8','۹':'9','٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'}[digit])).toUpperCase().match(/[A-Z0-9]+/g)||[];
+        if(!expected||!tokens.some(token=>normalizeInvoiceDigits(token)===expected))return fail(reply,422,'شماره فاکتور در تصویر خوانا نیست یا با شماره ثبت‌شده مطابقت ندارد. تصویر واضح‌تری بارگذاری کنید.');
+        proofInvoiceNumber=String(order.rows[0].invoice_number||'').trim();
+      }
+      const sourceHash=hash.digest('hex');
       const client=await pool.connect();
       let saved=false,committed=false;
       try{
@@ -315,8 +352,8 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
         const name=downloadName(current.rows[0].invoice_number,scope,serial,seq,ext);
         await fsp.rename(temp,storedPath(finalName));
         saved=true;
-        const inserted=await client.query('INSERT INTO invoice_media (order_id,stored_name,original_name,download_name,mime_type,original_bytes,stored_bytes,source_hash,compression_mode,uploaded_by,uploader_name,media_scope,serial_number,sequence_number) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id',
-          [id,finalName,original,name,mime,bytes,bytes,sourceHash,'original',request.user.id,request.user.full_name||request.user.username,scope,serial,seq]);
+        const inserted=await client.query('INSERT INTO invoice_media (order_id,stored_name,original_name,download_name,mime_type,original_bytes,stored_bytes,source_hash,compression_mode,uploaded_by,uploader_name,media_scope,serial_number,sequence_number,proof_verified,proof_invoice_number) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id',
+          [id,finalName,original,name,mime,bytes,bytes,sourceHash,'original',request.user.id,request.user.full_name||request.user.username,scope,serial,seq,scope==='invoice-proof',proofInvoiceNumber]);
         await client.query('COMMIT');committed=true;
         broadcastRealtimeEvent('orders.changed',{order_id:id});
         return {success:true,media_id:inserted.rows[0].id,download_name:name,stored_bytes:bytes};

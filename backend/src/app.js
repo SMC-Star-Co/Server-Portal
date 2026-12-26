@@ -1681,6 +1681,21 @@ fastify.patch('/api/orders/:id', async (request, reply) => {
     const beforeResult = await pool.query('SELECT * FROM orders WHERE id = $1', [id]);
     if (beforeResult.rowCount === 0) return reply.status(404).send({ error: 'Order not found' });
     const beforeOrder = beforeResult.rows[0];
+    const requestedSerials = Object.prototype.hasOwnProperty.call(body, 'serials')
+      ? String(body.serials || '').split(',').map(value => value.trim()).filter(Boolean)
+      : String(beforeOrder.serials || '').split(',').map(value => value.trim()).filter(Boolean);
+    const serialSet = new Set(requestedSerials.map(value => value.toUpperCase()));
+    if (serialSet.size !== requestedSerials.length) return reply.status(400).send({ error: 'ثبت سریال تکراری برای یک فاکتور مجاز نیست.' });
+    const expectedQuantity = Number(beforeOrder.quantity || 0);
+    if (requestedSerials.length > expectedQuantity) return reply.status(409).send({ error: 'تعداد سریال‌ها نمی‌تواند بیشتر از تعداد سرورهای فاکتور باشد.' });
+    if (body.status === 'Completed') {
+      if (requestedSerials.length !== expectedQuantity) return reply.status(409).send({ error: 'برای تکمیل فاکتور، تعداد سریال‌های ثبت‌شده باید دقیقاً برابر تعداد سرورها باشد.' });
+      const media = await pool.query("SELECT media_scope,serial_number,proof_verified,proof_invoice_number FROM invoice_media WHERE order_id=$1",[id]);
+      const missing = requestedSerials.filter(serial => !media.rows.some(file => file.media_scope==='serial' && String(file.serial_number||'').toUpperCase()===serial.toUpperCase()));
+      if (missing.length) return reply.status(409).send({ error: 'برای تمام سریال‌ها حداقل یک فایل الزامی است. فاقد فایل: '+missing.join('، ') });
+      const proof = media.rows.some(file => file.media_scope==='invoice-proof' && file.proof_verified===true && String(file.proof_invoice_number||'')===String(beforeOrder.invoice_number||'').trim());
+      if (!proof) return reply.status(409).send({ error: 'تصویر فاکتور چاپی با شماره منطبق هنوز توسط تکنسین فعال یا ادمین بارگذاری نشده است.' });
+    }
 
     const fields = [];
     const values = [];
@@ -1847,6 +1862,11 @@ fastify.put('/api/orders/:id', async (request, reply) => {
     if (beforeResult.rowCount === 0) {
       return reply.status(404).send({ error: 'Order not found' });
     }
+    const existingSerials = String(beforeResult.rows[0].serials || '').split(',').map(value => value.trim()).filter(Boolean);
+    const newQuantity = Number(quantity);
+    if (!Number.isInteger(newQuantity) || newQuantity < 1) return reply.status(400).send({ error: 'تعداد سرورها باید یک عدد صحیح و حداقل ۱ باشد.' });
+    if (existingSerials.length > newQuantity) return reply.status(409).send({ error: 'تعداد جدید سرورها نمی‌تواند کمتر از تعداد سریال‌های ثبت‌شده باشد.' });
+    if (beforeResult.rows[0].status === 'Completed' && existingSerials.length !== newQuantity) return reply.status(409).send({ error: 'برای فاکتور تکمیل‌شده، تعداد سرورها باید با تعداد سریال‌ها برابر بماند.' });
 
     const invoiceYear = (getJalaliDatePart(beforeResult.rows[0].created_at_jalali) || getJalaliDatePart(toJalaliDateTime(new Date()))).split('/')[0] || '';
     const duplicateInvoice = await pool.query(`
