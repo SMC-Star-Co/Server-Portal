@@ -8,7 +8,7 @@ const mediaTestRoot=fs.mkdtempSync(path.join(os.tmpdir(),'portal-media-test-'));
 process.env.PORTAL_MEDIA_DIR=mediaTestRoot;
 require('node:test').after(()=>fs.rmSync(mediaTestRoot,{recursive:true,force:true}));
 const {
-  __test: { canMedia, validDisplayName, parseSerials, canonicalSerial, downloadName, looksLike, extension, storedPath }
+  __test: { canMedia, validDisplayName, parseSerials, canonicalSerial, downloadName, looksLike, extension, storedPath, normalizeInvoiceDigits, invoiceNumberDetected }
 } = require('../src/invoice-media');
 
 const { normalizePermissions, PERMISSION_CATALOG } = require('../src/security/permissions');
@@ -41,6 +41,16 @@ test('legacy upload/edit/delete permissions are migrated without privilege escal
   assert.equal(normalizePermissions(['sales'],{'media.upload':true})['orders.media'],false);
   assert.equal(normalizePermissions(['technician'],{...all,'orders.media':false})['orders.media'],false);
 });
+
+test('printed invoice proof OCR matches only the exact invoice number and normalizes Persian digits',()=>{
+  assert.equal(normalizeInvoiceDigits('فاکتور ۱۲۳۴۵'), '12345');
+  assert.equal(invoiceNumberDetected('Invoice No: 12345', '12345'), true);
+  assert.equal(invoiceNumberDetected('شماره ۱۲۳۴۵', '12345'), true);
+  assert.equal(invoiceNumberDetected('Invoice No: 9123456', '12345'), false);
+  assert.equal(invoiceNumberDetected('Invoice No: 1234', '12345'), false);
+  assert.equal(invoiceNumberDetected('Invoice No: 12345', '54321'), false);
+});
+
 test('metadata rename validation keeps file extension and prevents dangerous names',()=>{
   assert.equal(validDisplayName('گزارش سرور.pdf','pdf'),'گزارش سرور.pdf');
   assert.equal(validDisplayName('report.exe','pdf'),'');

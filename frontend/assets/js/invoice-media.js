@@ -74,6 +74,7 @@ function openInvoiceMediaFromOps() {
   const id = mediaElement('edit_order_id')?.value;
   if (!id) return;
   invoiceMedia.orderId = String(id);
+  invoiceMedia.proofUpload = false;
   invoiceMedia.invoice = '';
   invoiceMedia.canUpload = false;
   invoiceMedia.canEdit = false;
@@ -92,6 +93,7 @@ function openInvoiceMediaFromOps() {
   mediaElement('invoiceMediaProgress').textContent = '';
   mediaElement('invoiceMediaProgressWrap').hidden = true;
   invoiceMedia.uploadScope = 'serial';
+  invoiceMedia.proofUpload = false;
   invoiceMedia.view = 'serial';
   mediaElement('invoiceMediaModal').style.display = 'flex';
   setInvoiceMediaUploadScope('serial');
@@ -485,7 +487,13 @@ function drawMediaRows(container,files,selection = null) {
     nameRow.append(name,size);
     const by=document.createElement('small');by.className='invoice-media-uploaded-by';
     by.textContent=file.uploader_name||'نامشخص';by.title=by.textContent;
-    sub.append(date,by);meta.append(nameRow,sub);
+    sub.append(date,by);
+    if(file.media_scope==='invoice-proof'){
+      const proof=document.createElement('small');proof.className='invoice-media-uploaded-by';
+      proof.textContent=file.proof_verified?'مدرک فاکتور چاپی · شماره فاکتور تطبیق شد':'مدرک فاکتور چاپی · تأیید نشده';
+      sub.append(proof);
+    }
+    meta.append(nameRow,sub);
     const actions=document.createElement('div');actions.className='invoice-media-file-actions';
     selection?.attach(file,card,actions);
     if(mediaPreviewable(file))actions.append(mediaButton('نمایش','invoice-media-action-view',()=>previewInvoiceMedia(file)));

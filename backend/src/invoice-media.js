@@ -444,8 +444,9 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     if(!requirePermission(request,reply,'orders.media'))return;
     const id=validId(request.params.id),mid=validId(request.params.mediaId);
     if(!id||!mid)return fail(reply,400,'شناسه نامعتبر است.');
-    const initial=await pool.query('SELECT id FROM invoice_media WHERE id=$1 AND order_id=$2',[mid,id]);
+    const initial=await pool.query('SELECT id,media_scope FROM invoice_media WHERE id=$1 AND order_id=$2',[mid,id]);
     if(!initial.rowCount)return fail(reply,404,'فایل یافت نشد.');
+    if(initial.rows[0].media_scope==='invoice-proof')return fail(reply,409,'برای حفظ اعتبار مدرک فاکتور چاپی، جایگزینی مستقیم آن مجاز نیست؛ مدرک جدید را جداگانه بارگذاری کنید.');
     let uploadedName='';
     try{uploadedName=decodeURIComponent(String(request.headers['x-file-name']||''));}
     catch{return fail(reply,400,'نام فایل نامعتبر است.');}
@@ -521,6 +522,14 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     if(!requirePermission(request,reply,'orders.media'))return;
     const id=validId(request.params.id),mid=validId(request.params.mediaId);
     if(!id||!mid)return fail(reply,400,'شناسه نامعتبر است.');
+    const existing=await pool.query('SELECT media_scope,serial_number FROM invoice_media WHERE id=$1 AND order_id=$2',[mid,id]);
+    if(!existing.rowCount)return fail(reply,404,'فایل یافت نشد.');
+    const order=await pool.query('SELECT status FROM orders WHERE id=$1',[id]);
+    if(order.rows[0]?.status==='Completed'&&(existing.rows[0].media_scope==='invoice-proof'||existing.rows[0].media_scope==='serial')){
+      const file=existing.rows[0];
+      const count=await pool.query('SELECT COUNT(*)::int AS count FROM invoice_media WHERE order_id=$1 AND media_scope=$2 AND COALESCE(serial_number,\'\')=$3',[id,file.media_scope,file.serial_number||'']);
+      if(Number(count.rows[0]?.count||0)<=1)return fail(reply,409,'حذف آخرین مدرک الزامی از فاکتور تکمیل‌شده مجاز نیست.');
+    }
     const result=await pool.query('DELETE FROM invoice_media WHERE id=$1 AND order_id=$2 RETURNING *',[mid,id]);
     if(!result.rowCount)return fail(reply,404,'فایل یافت نشد.');
     await cleanMedia(result.rows);
@@ -669,4 +678,4 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
     }
   });
 }
-module.exports={registerInvoiceMedia,initMediaTable,cleanMedia,__test:{canMedia,validDisplayName,parseSerials,canonicalSerial,downloadName,looksLike,extension,storedPath}};
+module.exports={registerInvoiceMedia,initMediaTable,cleanMedia,__test:{canMedia,validDisplayName,parseSerials,canonicalSerial,downloadName,looksLike,extension,storedPath,normalizeInvoiceDigits,invoiceNumberDetected}};
