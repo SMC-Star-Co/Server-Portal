@@ -162,39 +162,44 @@ function invoiceNumberDetected(ocrText, expectedValue) {
   const pattern=expected.split('').join('[^A-Z0-9]*');
   return new RegExp('(^|[^A-Z0-9])'+pattern+'([^A-Z0-9]|$)').test(normalized);
 }
-async function readInvoiceNumberFromImage(filePath) {
+async function readInvoiceNumberFromImage(filePath, expectedValue) {
   const preparedPath=`${filePath}.ocr.png`;
   const outputs=[];
   try {
     // Correct phone-camera rotation, reduce shadows, enlarge small Persian numerals,
     // and improve contrast before asking OCR to read the whole printed page.
-    await execFileAsync('magick',[
-      filePath,'-auto-orient','-deskew','40%','-colorspace','Gray',
-      '-resize','220%','-contrast-stretch','1%x1%','-sharpen','0x1',
-      '-strip',preparedPath
-    ],{timeout:30000,maxBuffer:2*1024*1024,encoding:'utf8'});
-  } catch(error) {
-    // The original image is still tried below if enhancement fails.
-  }
-  const sources=[filePath,...(fs.existsSync(preparedPath)?[preparedPath]:[])];
-  const numericWhitelist='0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩';
-  for(const source of sources) {
-    for(const psm of ['6','11','4']) {
-      const {stdout}=await execFileAsync('tesseract',[
-        source,'stdout','-l','fas+eng','--oem','1','--psm',psm,
-        '-c','preserve_interword_spaces=1'
-      ],{timeout:35000,maxBuffer:2*1024*1024,encoding:'utf8'});
-      outputs.push(String(stdout||''));
-      // A digits-only pass avoids Persian labels and other text confusing the invoice number.
-      const numeric=await execFileAsync('tesseract',[
-        source,'stdout','-l','fas+eng','--oem','1','--psm',psm,
-        '-c',`tessedit_char_whitelist=${numericWhitelist}`
-      ],{timeout:35000,maxBuffer:2*1024*1024,encoding:'utf8'});
-      outputs.push(String(numeric.stdout||''));
+    try {
+      await execFileAsync('magick',[
+        filePath,'-auto-orient','-deskew','40%','-colorspace','Gray',
+        '-resize','220%','-contrast-stretch','1%x1%','-sharpen','0x1',
+        '-strip',preparedPath
+      ],{timeout:30000,maxBuffer:2*1024*1024,encoding:'utf8'});
+    } catch(error) {
+      // Still try the original image if enhancement fails.
     }
+    const sources=[filePath,...(fs.existsSync(preparedPath)?[preparedPath]:[])];
+    const numericWhitelist='0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩';
+    for(const source of sources) {
+      for(const psm of ['6','11','4']) {
+        const {stdout}=await execFileAsync('tesseract',[
+          source,'stdout','-l','fas+eng','--oem','1','--psm',psm,
+          '-c','preserve_interword_spaces=1'
+        ],{timeout:35000,maxBuffer:2*1024*1024,encoding:'utf8'});
+        outputs.push(String(stdout||''));
+        if(invoiceNumberDetected(outputs[outputs.length-1],expectedValue))return outputs.join('\\n');
+        // A digits-only pass avoids Persian labels and other text confusing the invoice number.
+        const numeric=await execFileAsync('tesseract',[
+          source,'stdout','-l','fas+eng','--oem','1','--psm',psm,
+          '-c',`tessedit_char_whitelist=${numericWhitelist}`
+        ],{timeout:35000,maxBuffer:2*1024*1024,encoding:'utf8'});
+        outputs.push(String(numeric.stdout||''));
+        if(invoiceNumberDetected(outputs[outputs.length-1],expectedValue))return outputs.join('\\n');
+      }
+    }
+    return outputs.join('\\n');
+  } finally {
+    await fsp.unlink(preparedPath).catch(()=>{});
   }
-  await fsp.unlink(preparedPath).catch(()=>{});
-  return outputs.join('\\n');
 }
 async function isAuthorizedInvoiceProofUploader(client,userId,orderId) {
   const user=await client.query('SELECT id,role,roles,full_name,is_active FROM app_users WHERE id=$1',[userId]);
@@ -358,7 +363,7 @@ function registerInvoiceMedia(fastify,{pool,requirePermission,broadcastRealtimeE
       let proofInvoiceNumber=null;
       if(scope==='invoice-proof'){
         let ocrText='';
-        try{ocrText=await readInvoiceNumberFromImage(temp);}
+        try{ocrText=await readInvoiceNumberFromImage(temp,order.rows[0].invoice_number);}
         catch(error){
           request.log.error({err:error},'Invoice proof OCR failed');
           return fail(reply,503,'سرویس تشخیص شماره فاکتور در دسترس نیست. لطفاً پس از چند دقیقه دوباره تلاش کنید.');
