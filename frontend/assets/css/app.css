@@ -3964,3 +3964,20 @@
     text-align: center;
 }
 .portal-update-notice[hidden] { display: none !important; }
+
+/* Multi-item invoices and purchase references */
+.portal-order-items-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.portal-order-items-extra > div { flex-basis: 100%; }
+.order-detail-item-row, .purchase-detail-row { display: grid; gap: 8px; align-items: end; padding: 8px 0; }
+.order-detail-item-row { grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto; border-top: 1px solid #dbe4f0; }
+.purchase-detail-row { grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; }
+.purchase-quantity-field[hidden] { display: none !important; }
+.order-detail-total { color: #2155ad; font-weight: 700; margin: 6px 0; }
+.order-model-link { background: none; border: 0; padding: 0; font: inherit; color: #2563eb; font-weight: 700; cursor: pointer; }
+.order-model-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.order-model-details { overflow-x: auto; }
+.order-model-details table { width: 100%; border-collapse: collapse; text-align: center; }
+.order-model-details th, .order-model-details td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; }
+@media (max-width: 640px) {
+  .order-detail-item-row, .purchase-detail-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+}

@@ -1,0 +1,17 @@
+name: Invoice details regression
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check backend/src/app.js && node --check backend/src/order-details.js && node --check frontend/assets/js/app.js
+      - run: node --test backend/test/order-details.test.js frontend/test/order-details.test.cjs backend/test/invoice-media.test.js backend/test/technician-report.test.js frontend/test/home-empty-state.test.cjs frontend/test/technician-report-ui.test.cjs
+      - run: docker compose --env-file .env.example config --quiet

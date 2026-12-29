@@ -164,6 +164,7 @@ const API_URL = '/api';
         function clearOrderFormState() {
             const form = document.getElementById('orderForm');
             if (form) form.reset();
+            clearOrderDetailRows('');
             relInvoices = [];
             if (typeof renderRelInvoices === 'function') renderRelInvoices();
             if (typeof toggleWarehouseLogic === 'function') toggleWarehouseLogic();
@@ -1595,44 +1596,141 @@ const API_URL = '/api';
             `).join('');
         }
 
-        function toggleWarehouseLogic() {
-            const wh = document.getElementById('warehouse_id');
-            const pNum = document.getElementById('purchase_number');
-            const war = document.getElementById('warranty');
-            const isInternal = wh.options[wh.selectedIndex] && wh.options[wh.selectedIndex].text === 'داخلی';
-
-            pNum.disabled = !isInternal;
-            war.disabled = !isInternal;
-            pNum.required = isInternal;
-            war.required = isInternal;
-
-            pNum.classList.toggle('locked-field', !isInternal);
-            war.classList.toggle('locked-field', !isInternal);
-            
-            if(!isInternal) {
-                pNum.value = '';
-                war.value = '';
+        function orderItemRows(order) {
+            const detailed = Array.isArray(order.order_item_details) && order.order_item_details.length ? order.order_item_details : order.order_items;
+            if (Array.isArray(detailed) && detailed.length) {
+                return detailed.map(row => ({...row,
+                    model_name: row.model_name || lookupMetadataName('models', row.device_model),
+                    warehouse_name: row.warehouse_name || lookupMetadataName('warehouses', row.warehouse_id)
+                }));
             }
+            return [{device_model: order.device_model, model_name: order.model_name, quantity: order.quantity,
+                config_type: order.config_type, warehouse_id: order.warehouse_id, warehouse_name: order.warehouse_name}];
         }
 
-        function toggleEditWarehouseLogic() {
-            const wh = document.getElementById('edit_warehouse_id');
-            const pNum = document.getElementById('edit_purchase_number');
-            const war = document.getElementById('edit_warranty');
-            const isInternal = wh.options[wh.selectedIndex] && wh.options[wh.selectedIndex].text === 'داخلی';
+        function orderPurchaseRows(order) {
+            if (Array.isArray(order.purchase_entries) && order.purchase_entries.length) return order.purchase_entries;
+            const number = String(order.purchase_number || '').replace(/^K/i, '').trim();
+            return number ? [{number, quantity: null}] : [];
+        }
 
-            pNum.disabled = !isInternal;
-            war.disabled = !isInternal;
-            pNum.required = isInternal;
-            war.required = isInternal;
-
-            pNum.classList.toggle('locked-field', !isInternal);
-            war.classList.toggle('locked-field', !isInternal);
-            
-            if(!isInternal) {
-                pNum.value = '';
-                war.value = '';
+        function selectOrderValue(select, value, label) {
+            const val = String(value ?? '');
+            if (val && !Array.from(select.options).some(option => option.value === val)) {
+                const option = document.createElement('option');
+                option.value = val;
+                option.textContent = label || val;
+                select.append(option);
             }
+            select.value = val;
+        }
+
+        function addOrderItem(prefix, existing = {}) {
+            const host = document.getElementById(prefix + 'extra_order_items');
+            if (host.children.length >= 99) return;
+            const row = document.createElement('div');
+            row.className = 'order-detail-item-row';
+            for (const [field, label, name] of [['device_model','مدل سرور','model_name'],['quantity','تعداد',''],['config_type','نوع کانفیگ',''],['warehouse_id','انبار','warehouse_name']]) {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'field';
+                const title = document.createElement('label');
+                title.textContent = label;
+                const control = document.getElementById(prefix + field).cloneNode(true);
+                control.removeAttribute('id');
+                control.removeAttribute('onchange');
+                control.removeAttribute('oninput');
+                control.dataset.itemField = field;
+                control.required = true;
+                if (field === 'quantity') control.value = existing[field] || '';
+                else selectOrderValue(control, existing[field], existing[name]);
+                control.addEventListener('input', () => updateOrderItemState(prefix));
+                title.append(control);
+                wrapper.append(title);
+                row.append(wrapper);
+            }
+            const remove = document.createElement('button');
+            remove.type = 'button'; remove.className = 'inline-action-btn inline-action-red';
+            remove.textContent = 'حذف';
+            remove.onclick = () => { row.remove(); updateOrderItemState(prefix); };
+            row.append(remove); host.append(row);
+            updateOrderItemState(prefix);
+        }
+
+        function readOrderItems(prefix) {
+            const get = field => document.getElementById(prefix + field).value;
+            const fields = ['device_model','quantity','config_type','warehouse_id'];
+            const first = Object.fromEntries(fields.map(field => [field,get(field)]));
+            const rest = Array.from(document.getElementById(prefix+'extra_order_items').children, row =>
+                Object.fromEntries(fields.map(field => [field,row.querySelector('[data-item-field="'+field+'"]').value])));
+            return [first,...rest].map(row => ({...row,device_model:Number(row.device_model), quantity:Number(row.quantity), warehouse_id:Number(row.warehouse_id)}));
+        }
+
+        function updateOrderItemState(prefix) {
+            const host = document.getElementById(prefix + 'extra_order_items');
+            if (!host) return;
+            const items = readOrderItems(prefix);
+            document.getElementById(prefix+'order_total_quantity').textContent = items.length > 1 ? 'تعداد کل: ' + items.reduce((sum,row)=>sum+row.quantity,0) : '';
+            const warehouses = [document.getElementById(prefix+'warehouse_id'), ...host.querySelectorAll('[data-item-field="warehouse_id"]')];
+            const internal = warehouses.some(wh => wh.options[wh.selectedIndex]?.text === 'داخلی');
+            const war = document.getElementById(prefix + 'warranty');
+            war.disabled = !internal; war.required = internal;
+            war.classList.toggle('locked-field', !internal);
+            if (!internal) war.value = '';
+            updatePurchaseFields(prefix);
+        }
+
+        function toggleWarehouseLogic() { updateOrderItemState(''); }
+        function toggleEditWarehouseLogic() { updateOrderItemState('edit_'); }
+
+        function addPurchaseEntry(prefix, existing = {}) {
+            const host = document.getElementById(prefix+'extra_purchase_entries');
+            if (host.children.length >= 99) return;
+            const row = document.createElement('div');
+            row.className = 'purchase-detail-row';
+            row.innerHTML = '<div class="field"><label>شماره خرید<input type="text" inputmode="numeric" data-purchase-number required></label></div><div class="field purchase-quantity-field"><label>تعداد دستگاه<input type="number" min="1" step="1" data-purchase-quantity required></label></div><button type="button" class="inline-action-btn inline-action-red">حذف</button>';
+            const number = row.querySelector('[data-purchase-number]');
+            number.value = existing.number || '';
+            number.oninput = () => { number.value = number.value.replace(/[^0-9]/g,''); };
+            row.querySelector('[data-purchase-quantity]').value = existing.quantity ?? '';
+            row.querySelector('button').onclick = () => { row.remove(); updatePurchaseFields(prefix); };
+            host.append(row); updatePurchaseFields(prefix);
+        }
+
+        function updatePurchaseFields(prefix) {
+            const first = document.getElementById(prefix+'purchase_number');
+            const qty = document.getElementById(prefix+'purchase_quantity');
+            const multi = document.getElementById(prefix+'extra_purchase_entries').children.length > 0;
+            first.required = multi || document.getElementById(prefix+'warranty').required;
+            qty.disabled = !multi; qty.required = multi;
+            qty.closest('.purchase-quantity-field').hidden = !multi;
+            if (!multi) qty.value = '';
+        }
+
+        function readPurchaseEntries(prefix, total) {
+            const first = document.getElementById(prefix+'purchase_number').value.trim();
+            const rows = Array.from(document.getElementById(prefix+'extra_purchase_entries').children, row => ({
+                number: row.querySelector('[data-purchase-number]').value.trim(), quantity: Number(row.querySelector('[data-purchase-quantity]').value)
+            }));
+            if (!first && !rows.length) return [];
+            rows.unshift({number:first, quantity: rows.length ? Number(document.getElementById(prefix+'purchase_quantity').value) : null});
+            const keys = rows.map(row=>row.number.replace(/^0+(?=\d)/,''));
+            if (new Set(keys).size !== rows.length) throw new Error('شماره خرید تکراری است.');
+            if (rows.length > 1 && rows.some(row=>!row.number || !Number.isSafeInteger(row.quantity) || row.quantity < 1)) throw new Error('تعداد دستگاه برای هر شماره خرید الزامی است.');
+            if (rows.reduce((sum,row)=>sum+(row.quantity||0),0)>total) throw new Error('مجموع تعداد خریدها نباید از تعداد کل دستگاه‌ها بیشتر باشد.');
+            return rows;
+        }
+
+        function readOrderDetails(prefix) {
+            const items = readOrderItems(prefix);
+            const total = items.reduce((sum,row)=>sum+row.quantity,0);
+            const purchases = readPurchaseEntries(prefix,total);
+            return {...items[0], quantity:total, order_items:items, purchase_entries:purchases, purchase_number:purchases[0]?.number || ''};
+        }
+
+        function clearOrderDetailRows(prefix) {
+            for (const name of ['extra_order_items','extra_purchase_entries']) document.getElementById(prefix+name)?.replaceChildren();
+            const qty = document.getElementById(prefix+'purchase_quantity');
+            if (qty) qty.value = '';
         }
 
         function openOpsModalById(orderId) {
@@ -2009,17 +2107,23 @@ const API_URL = '/api';
             if (!order) return;
 
             const source = pendingOrderEdit || order;
+            clearOrderDetailRows('edit_');
+            const items = orderItemRows(source);
+            const first = items[0];
             document.getElementById('edit_invoice_number').value = source.invoice_number || '';
             document.getElementById('edit_buyer_name').value = source.buyer_name || '';
-            document.getElementById('edit_device_model').value = source.device_model || '';
+            selectOrderValue(document.getElementById('edit_device_model'), first.device_model, first.model_name);
             document.getElementById('edit_city_id').value = source.city_id || '';
-            document.getElementById('edit_warehouse_id').value = source.warehouse_id || '';
-            document.getElementById('edit_config_type').value = source.config_type || 'Base';
+            selectOrderValue(document.getElementById('edit_warehouse_id'), first.warehouse_id, first.warehouse_name);
+            selectOrderValue(document.getElementById('edit_config_type'), first.config_type || 'Base');
             document.getElementById('edit_seller_id').value = source.seller_id || '';
-            document.getElementById('edit_quantity').value = source.quantity || '';
-            document.getElementById('edit_purchase_number').value = String(source.purchase_number || '').replace(/^K/i, '');
+            document.getElementById('edit_quantity').value = first.quantity || '';
+            const purchases = orderPurchaseRows(source);
+            document.getElementById('edit_purchase_number').value = purchases[0]?.number || '';
+            items.slice(1).forEach(row => addOrderItem('edit_',row));
+            purchases.slice(1).forEach(row => addPurchaseEntry('edit_',row));
+            document.getElementById('edit_purchase_quantity').value = purchases[0]?.quantity ?? '';
             document.getElementById('edit_warranty').value = source.warranty || '';
-
             toggleEditWarehouseLogic();
 
             document.getElementById('editOrderModal').style.display = 'flex';
@@ -2042,17 +2146,15 @@ const API_URL = '/api';
             if (!id) return;
             const order = allOrdersData.find(o => String(o.id) === String(id)) || {};
 
+            let details;
+            try { details = readOrderDetails('edit_'); } catch (error) { showAppToast(error.message, 'error'); return; }
             pendingOrderEdit = {
+                ...details,
                 invoice_number: document.getElementById('edit_invoice_number').value,
                 buyer_name: document.getElementById('edit_buyer_name').value,
-                device_model: parseInt(document.getElementById('edit_device_model').value),
                 city_id: parseInt(document.getElementById('edit_city_id').value),
-                warehouse_id: parseInt(document.getElementById('edit_warehouse_id').value),
-                config_type: document.getElementById('edit_config_type').value,
                 seller_id: parseInt(document.getElementById('edit_seller_id').value),
-                quantity: parseInt(document.getElementById('edit_quantity').value),
                 seller_description: order.seller_description || '',
-                purchase_number: document.getElementById('edit_purchase_number').value,
                 warranty: document.getElementById('edit_warranty').value,
                 related_invoices: opsRelInvoices.join(', ')
             };
@@ -2167,31 +2269,49 @@ const API_URL = '/api';
             );
         }
         
+        function renderOrderModelCell(order) {
+            const rows = orderItemRows(order);
+            const name = rows[0]?.model_name || order.model_name || '-';
+            return rows.length > 1
+                ? `<button type="button" class="clickable-invoice order-model-link" data-order-id="${escapeAttr(order.id)}" onclick="showOrderModels(this.dataset.orderId)" aria-label="نمایش همه مدل‌های سرور">${highlightSearchText(name)}</button>`
+                : highlightSearchText(name);
+        }
+
+        function showOrderModels(orderId) {
+            const order = allOrdersData.find(o => String(o.id) === String(orderId));
+            if (!order) return;
+            const rows = orderItemRows(order);
+            const content = `<div class="order-model-details"><table><thead><tr><th>مدل سرور</th><th>تعداد</th><th>کانفیگ</th><th>انبار</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escapeHtml(row.model_name || '-')}</td><td>${escapeHtml(row.quantity)}</td><td>${escapeHtml(row.config_type || '-')}</td><td>${escapeHtml(row.warehouse_name || '-')}</td></tr>`).join('')}</tbody></table></div><div class="order-detail-total">مجموع: ${escapeHtml(order.quantity)} دستگاه</div>`;
+            showInfoModal('مدل‌های سرور فاکتور ' + order.invoice_number, content, {html:true,icon:'▤',subtitle:''});
+        }
+
+        function orderItemSummary(order, key) {
+            const values = [...new Set(orderItemRows(order).map(row=>row[key] || '-'))];
+            return values.length > 1 ? 'چندگانه' : values[0];
+        }
+
+        function orderHasExtraInfo(order) {
+            return Boolean(order.related_invoices || orderPurchaseRows(order).length || orderItemRows(order).some(row => row.warehouse_name === 'داخلی'));
+        }
+
         function showExtraInfo(orderId) {
             const order = allOrdersData.find(o => String(o.id) === String(orderId));
             if(!order) return;
 
             let html = '';
 
-            if(order.warehouse_name === 'داخلی') {
-                const purchaseDisplay = formatPurchaseNumber(order.purchase_number);
-                const purchaseValueHtml = purchaseDisplay !== '-'
-                    ? `<button type="button" class="info-value-pill info-value-copy purchase-value-pill" title="شماره خرید (سرور)" onclick="copyToClipboard('${escapeAttr(purchaseDisplay)}', 'شماره خرید در حافظه کپی شد')"><span>${escapeHtml(purchaseDisplay)}</span></button>`
-                    : `<span class="info-value-pill info-value-static purchase-value-pill"><span>${escapeHtml(purchaseDisplay)}</span></span>`;
-
-                html += `
-                    <div class="info-section-title">اطلاعات تکمیلی خرید</div>
-                    <div class="info-detail-grid polished-info-grid">
-                        <div class="info-detail-item polished-info-item">
-                            <span class="info-detail-label">شماره خرید (سرور)</span>
-                            ${purchaseValueHtml}
-                        </div>
-                        <div class="info-detail-item polished-info-item">
-                            <span class="info-detail-label">مدت زمان گارانتی</span>
-                            <span class="info-value-pill info-value-static warranty-value-pill"><span>${escapeHtml(formatWarrantyValue(order.warranty))}</span></span>
-                        </div>
-                    </div>
-                `;
+            const purchases = orderPurchaseRows(order);
+            if (purchases.length || orderItemRows(order).some(row => row.warehouse_name === 'داخلی')) {
+                html += `<div class="info-section-title">اطلاعات تکمیلی خرید</div><div class="info-detail-grid polished-info-grid">`;
+                for (const purchase of purchases) {
+                    const display = formatPurchaseNumber(purchase.number);
+                    html += `<div class="info-detail-item polished-info-item"><span class="info-detail-label">شماره خرید${purchases.length > 1 ? ' — ' + escapeHtml(purchase.quantity) + ' دستگاه' : ''}</span>
+                        <button type="button" class="info-value-pill info-value-copy purchase-value-pill" data-purchase-copy="${escapeAttr(display)}" onclick="copyToClipboard(this.dataset.purchaseCopy, 'شماره خرید در حافظه کپی شد')"><span>${escapeHtml(display)}</span></button></div>`;
+                }
+                if (orderItemRows(order).some(row => row.warehouse_name === 'داخلی')) {
+                    html += `<div class="info-detail-item polished-info-item"><span class="info-detail-label">مدت زمان گارانتی</span><span class="info-value-pill info-value-static warranty-value-pill"><span>${escapeHtml(formatWarrantyValue(order.warranty))}</span></span></div>`;
+                }
+                html += '</div>';
             }
 
             if(order.related_invoices) {
@@ -2552,10 +2672,8 @@ const API_URL = '/api';
             if (filters.date && orderDate !== filters.date) return false;
             if (filters.buyer_name && !buyer.includes(filters.buyer_name)) return false;
             if (filters.city_id && String(order.city_id || '') !== String(filters.city_id)) return false;
-            if (filters.device_model && String(order.device_model || '') !== String(filters.device_model)) return false;
             if (filters.quantity && String(order.quantity || '') !== String(filters.quantity)) return false;
-            if (filters.config_type && String(order.config_type || '') !== String(filters.config_type)) return false;
-            if (filters.warehouse_id && String(order.warehouse_id || '') !== String(filters.warehouse_id)) return false;
+            if (!orderItemRows(order).some(row => (!filters.device_model || String(row.device_model) === String(filters.device_model)) && (!filters.config_type || String(row.config_type) === String(filters.config_type)) && (!filters.warehouse_id || String(row.warehouse_id) === String(filters.warehouse_id)))) return false;
             return true;
         }
 
@@ -2633,7 +2751,7 @@ const API_URL = '/api';
                         </thead>
                         <tbody>
                             ${orders.map(order => {
-                                const hasExtraInfo = order.related_invoices || order.warehouse_name === 'داخلی';
+                                const hasExtraInfo = orderHasExtraInfo(order);
                                 const safeStatus = order.status || 'Pending';
                                 return `
                                     <tr data-refresh-key="order-${escapeAttr(order.id)}" class="status-${escapeAttr(safeStatus)}">
@@ -2647,10 +2765,10 @@ const API_URL = '/api';
                                         <td class="text-slate-600 datetime-ltr">${highlightSearchText(order.formatted_date || '-')}</td>
                                         <td>${highlightSearchText(order.buyer_name || '-')}</td>
                                         <td>${highlightSearchText(order.city_name || '-')}</td>
-                                        <td>${highlightSearchText(order.model_name || '-')}</td>
+                                        <td>${renderOrderModelCell(order)}</td>
                                         <td class="font-black">${escapeHtml(order.quantity)}</td>
-                                        <td>${escapeHtml(order.config_type || '-')}</td>
-                                        <td>${highlightSearchText(order.warehouse_name || '-')}</td>
+                                        <td>${escapeHtml(orderItemSummary(order,'config_type'))}</td>
+                                        <td>${highlightSearchText(orderItemSummary(order,'warehouse_name'))}</td>
                                         <td><span class="status-badge ${getStatusBadgeClass(safeStatus)}">${highlightSearchText(getStatusLabel(safeStatus))}</span></td>
                                         <td>
                                             <div class="row-actions">
@@ -2946,12 +3064,21 @@ const API_URL = '/api';
             });
         }
 
+        function reportLineValue(level, order, row) {
+            if (level.key === 'model') return row.model_name || 'بدون مدل';
+            if (level.key === 'warehouse') return row.warehouse_name || 'بدون انبار';
+            if (level.key === 'config') return row.config_type || 'بدون نوع کانفیگ';
+            return level.value(order);
+        }
+
         function applyReportDrillFilters(orders) {
-            return reportDrillPath.reduce((items, filter) => {
-                const level = REPORT_DRILL_LEVELS[filter.levelIndex];
-                if (!level) return items;
-                return items.filter(order => String(level.value(order)) === String(filter.value));
-            }, orders);
+            return orders.map(order => {
+                const rows = orderItemRows(order).filter(row => reportDrillPath.every(filter => {
+                    const level = REPORT_DRILL_LEVELS[filter.levelIndex];
+                    return !level || String(reportLineValue(level,order,row)) === String(filter.value);
+                }));
+                return {...order, reportRows:rows};
+            }).filter(order => order.reportRows.length);
         }
 
         function buildReportSlices(orders, levelIndex) {
@@ -2959,16 +3086,20 @@ const API_URL = '/api';
             if (!level) return [];
             const grouped = new Map();
             orders.forEach(order => {
-                const value = level.value(order);
-                const key = String(value || '-');
-                if (!grouped.has(key)) {
-                    grouped.set(key, { value, label: level.display(value), count: 0, quantity: 0 });
+                const perInvoice = new Map();
+                for (const row of order.reportRows || orderItemRows(order)) {
+                    const value = reportLineValue(level,order,row);
+                    const key = String(value || '-');
+                    if (!perInvoice.has(key)) perInvoice.set(key,{value,quantity:0});
+                    perInvoice.get(key).quantity += Number(row.quantity || 0);
                 }
-                const item = grouped.get(key);
-                item.count += 1;
-                item.quantity += Number(order.quantity || 0);
+                for (const [key,entry] of perInvoice) {
+                    if (!grouped.has(key)) grouped.set(key,{value:entry.value,label:level.display(entry.value),count:0,quantity:0});
+                    const item = grouped.get(key);
+                    item.count += 1; item.quantity += entry.quantity;
+                }
             });
-            return Array.from(grouped.values()).sort((a, b) => b.count - a.count || String(a.label).localeCompare(String(b.label), 'fa'));
+            return Array.from(grouped.values()).sort((a,b)=>b.count-a.count || String(a.label).localeCompare(String(b.label),'fa'));
         }
 
         function polarToCartesian(cx, cy, r, angleInDegrees) {
@@ -3132,7 +3263,8 @@ const API_URL = '/api';
             if (subtitle) {
                 const rangeText = range ? `بازه ${range.startDate} تا ${range.endDate}` : 'بازه نامعتبر';
                 const pathText = reportDrillPath.length ? ` | مسیر: ${reportDrillPath.map(item => item.label).join(' ← ')}` : '';
-                subtitle.innerText = `${rangeText}${pathText} | روی هر رنگ کلیک کنید تا سطح بعدی همین نمودار نمایش داده شود.`;
+                const membershipNote = ['model','warehouse','config'].includes(currentLevel.key) ? ' | فاکتور چندردیفی در هر دسته مرتبط شمرده می‌شود.' : '';
+                subtitle.innerText = `${rangeText}${pathText}${membershipNote} | روی هر رنگ کلیک کنید تا سطح بعدی همین نمودار نمایش داده شود.`;
             }
             if (backBtn) backBtn.style.display = reportDrillPath.length ? '' : 'none';
             renderReportBreadcrumb();
@@ -3748,7 +3880,8 @@ const API_URL = '/api';
                     order.invoice_number,
                     order.buyer_name,
                     order.city_name,
-                    order.model_name,
+                    ...orderItemRows(order).flatMap(row => [row.model_name,row.warehouse_name,row.config_type]),
+                    ...orderPurchaseRows(order).map(row => row.number),
                     order.seller_name,
                     order.warehouse_name,
                     order.config_type,
@@ -3867,7 +4000,7 @@ const API_URL = '/api';
                                 </thead>
                                 <tbody>
                                     ${grouped[date].map(order => {
-                                        const hasExtraInfo = order.related_invoices || order.warehouse_name === 'داخلی';
+                                        const hasExtraInfo = orderHasExtraInfo(order);
                                         const sellerExtraNotes = parseJsonArray(order.seller_notes).map(note => note.text).filter(Boolean).join(' ');
                                         const desc = [order.seller_description, sellerExtraNotes].filter(Boolean).join(' | ');
                                         const safeStatus = order.status || 'Pending';
@@ -3906,10 +4039,10 @@ const API_URL = '/api';
                                                 <td class="text-slate-600 datetime-ltr">${highlightSearchText(order.formatted_date || '-')}</td>
                                                 <td>${highlightSearchText(order.buyer_name || '-')}</td>
                                                 <td>${highlightSearchText(order.city_name || '-')}</td>
-                                                <td>${highlightSearchText(order.model_name || '-')}</td>
+                                                <td>${renderOrderModelCell(order)}</td>
                                                 <td class="font-black">${escapeHtml(order.quantity)}</td>
-                                                <td class="text-slate-900">${highlightSearchText(order.config_type || '-')}</td>
-                                                <td>${highlightSearchText(order.warehouse_name || '-')}</td>
+                                                <td class="text-slate-900">${highlightSearchText(orderItemSummary(order,'config_type'))}</td>
+                                                <td>${highlightSearchText(orderItemSummary(order,'warehouse_name'))}</td>
 
                                                 <td>
                                                     <div onclick="showSellerDescription('${order.id}')" class="description-container">
@@ -3995,17 +4128,15 @@ const API_URL = '/api';
                 return;
             }
             
+            let details;
+            try { details = readOrderDetails(''); } catch (error) { showAppToast(error.message, 'error'); return; }
             const data = {
+                ...details,
                 invoice_number: document.getElementById('invoice_number').value,
                 buyer_name: document.getElementById('buyer_name').value,
-                device_model: parseInt(document.getElementById('device_model').value),
                 city_id: parseInt(document.getElementById('city_id').value),
-                warehouse_id: parseInt(document.getElementById('warehouse_id').value),
-                config_type: document.getElementById('config_type').value,
                 seller_id: parseInt(document.getElementById('seller_id').value),
-                quantity: parseInt(document.getElementById('quantity').value),
                 seller_description: document.getElementById('seller_description').value,
-                purchase_number: document.getElementById('purchase_number').value,
                 warranty: document.getElementById('warranty').value,
                 related_invoices: relInvoices.join(', ')
             };
@@ -4018,6 +4149,7 @@ const API_URL = '/api';
             
             if (res.ok) { 
                 document.getElementById('orderForm').reset();
+                clearOrderDetailRows('');
                 relInvoices = [];
                 renderRelInvoices();
                 toggleWarehouseLogic();

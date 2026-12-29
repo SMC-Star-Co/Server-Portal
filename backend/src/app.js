@@ -2,6 +2,7 @@ const fastify = require('fastify')({ logger: true });
 const { APP_TIME_ZONE, INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_PASSWORD } = require('./config/env');
 const { pool } = require('./config/database');
 const { registerInvoiceMedia, initMediaTable, cleanMedia } = require('./invoice-media');
+const { OrderDetailsError, normalizeOrderDetails, validateOrderLookups } = require('./order-details');
 const { registerTechnicianReport, addedSerials } = require('./technician-report');
 const { realtimeClients, broadcastRealtimeEvent } = require('./realtime/events');
 const { createAppVersionTracker } = require('./app-version');
@@ -479,14 +480,14 @@ const LOOKUP_RESOURCE_CONFIG = {
     title: 'مدل سرورها',
     nameLabel: 'مدل سرور',
     orderColumn: 'device_model',
-    usageSql: 'SELECT COUNT(*)::int AS count FROM orders WHERE device_model = $1'
+    usageSql: `SELECT COUNT(*)::int AS count FROM orders WHERE device_model = $1 OR order_items @> jsonb_build_array(jsonb_build_object('device_model', $1::int))`
   },
   warehouses: {
     table: 'warehouses',
     title: 'انبارها',
     nameLabel: 'انبار',
     orderColumn: 'warehouse_id',
-    usageSql: 'SELECT COUNT(*)::int AS count FROM orders WHERE warehouse_id = $1'
+    usageSql: `SELECT COUNT(*)::int AS count FROM orders WHERE warehouse_id = $1 OR order_items @> jsonb_build_array(jsonb_build_object('warehouse_id', $1::int))`
   },
   warranties: {
     table: 'warranties',
@@ -500,7 +501,7 @@ const LOOKUP_RESOURCE_CONFIG = {
     title: 'نوع کانفیگ‌ها',
     nameLabel: 'نوع کانفیگ',
     orderColumn: 'config_type',
-    usageSql: 'SELECT COUNT(*)::int AS count FROM orders WHERE config_type = $1',
+    usageSql: `SELECT COUNT(*)::int AS count FROM orders WHERE config_type = $1 OR order_items @> jsonb_build_array(jsonb_build_object('config_type', $1::text))`,
     usageParam: 'name'
   }
 };
@@ -684,6 +685,8 @@ const initDB = async () => {
       ALTER TABLE warranties ADD COLUMN IF NOT EXISTS display_order INTEGER NOT NULL DEFAULT 0;
 
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS purchase_number TEXT;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS order_items JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS purchase_entries JSONB NOT NULL DEFAULT '[]'::jsonb;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS warranty TEXT;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS related_invoices TEXT;
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_at_jalali TEXT;
@@ -1481,6 +1484,12 @@ fastify.get('/api/orders', async (request, reply) => {
   try {
     const res = await pool.query(`
       SELECT o.*,
+             COALESCE((
+               SELECT jsonb_agg(item || jsonb_build_object('model_name', dm.name, 'warehouse_name', wh.name) ORDER BY pos)
+               FROM jsonb_array_elements(o.order_items) WITH ORDINALITY AS lines(item, pos)
+               LEFT JOIN device_models dm ON dm.id = (item->>'device_model')::int
+               LEFT JOIN warehouses wh ON wh.id = (item->>'warehouse_id')::int
+             ), '[]'::jsonb) AS order_item_details,
              c.name as city_name,
              w.name as warehouse_name,
              s.name as seller_name,
@@ -1501,10 +1510,7 @@ fastify.get('/api/orders', async (request, reply) => {
 fastify.post('/api/orders', async (request, reply) => {
   if (!requirePermission(request, reply, 'orders.create')) return;
   const {
-    invoice_number, device_model, quantity,
-    seller_id, city_id, warehouse_id,
-    buyer_name, config_type, seller_description,
-    purchase_number, warranty, related_invoices
+    invoice_number, seller_id, city_id, buyer_name, seller_description, warranty, related_invoices
   } = request.body;
 
   try {
@@ -1534,17 +1540,15 @@ fastify.post('/api/orders', async (request, reply) => {
     `, [createdAtJalaliDate]);
 
     const newPriority = (lastPriority.rows[0].max_p || 0) + 1;
-    const configTypeCheck = await pool.query('SELECT name FROM config_types WHERE name = $1 AND is_active = true LIMIT 1', [String(config_type || '').trim()]);
-    if (configTypeCheck.rowCount === 0) {
-      return reply.status(400).send({ error: 'نوع کانفیگ انتخاب‌شده معتبر نیست.' });
-    }
-    const safeConfigType = configTypeCheck.rows[0].name;
+    const details = normalizeOrderDetails(request.body);
+    await validateOrderLookups(pool, details);
+    const { first, quantity, items, purchases, purchaseNumber } = details;
     const result = await pool.query(
       `INSERT INTO orders
-      (invoice_number, device_model, quantity, seller_id, city_id, warehouse_id, buyer_name, config_type, seller_description, purchase_number, warranty, related_invoices, created_at_jalali, status, priority)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'Pending', $14)
+      (invoice_number, device_model, quantity, seller_id, city_id, warehouse_id, buyer_name, config_type, seller_description, purchase_number, warranty, related_invoices, created_at_jalali, status, priority, order_items, purchase_entries)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'Pending', $14, $15::jsonb, $16::jsonb)
       RETURNING *`,
-      [invoice_number, device_model, quantity, seller_id, city_id, warehouse_id, buyer_name, safeConfigType, seller_description, purchase_number, warranty, related_invoices, createdAtJalali, newPriority]
+      [invoice_number, first.device_model, quantity, seller_id, city_id, first.warehouse_id, buyer_name, first.config_type, seller_description, purchaseNumber, warranty, related_invoices, createdAtJalali, newPriority, JSON.stringify(items), JSON.stringify(purchases)]
     );
     await writeActivityLog({
       request,
@@ -1557,7 +1561,7 @@ fastify.post('/api/orders', async (request, reply) => {
     });
     broadcastRealtimeEvent('orders.created', { order_id: result.rows[0].id });
     return result.rows[0];
-  } catch (err) { return reply.status(500).send({ error: err.message }); }
+  } catch (err) { return reply.status(err instanceof OrderDetailsError ? 400 : 500).send({ error: err.message }); }
 });
 
 // جابجایی هوشمند اولویت (Swap)
@@ -1799,6 +1803,8 @@ async function buildOrderEditDetails(before = {}, after = {}) {
     config_type: 'نوع کانفیگ',
     warehouse_id: 'انبار',
     purchase_number: 'شماره خرید (سرور)',
+    order_items: 'ردیف‌های کالا',
+    purchase_entries: 'شماره‌های خرید و تعداد',
     warranty: 'گارانتی',
     seller_description: 'توضیحات فروشنده',
     related_invoices: 'فاکتورهای وابسته'
@@ -1806,8 +1812,9 @@ async function buildOrderEditDetails(before = {}, after = {}) {
   const changedFields = [];
   const lines = [];
   for (const field of Object.keys(labels)) {
-    const beforeValue = String(before[field] ?? '').trim();
-    const afterValue = String(after[field] ?? '').trim();
+    const serialize = value => Array.isArray(value) ? JSON.stringify(value) : String(value ?? '').trim();
+    const beforeValue = serialize(before[field]);
+    const afterValue = serialize(after[field]);
     if (beforeValue !== afterValue) {
       const beforeDisplay = await resolveOrderLogValue(field, beforeValue);
       const afterDisplay = await resolveOrderLogValue(field, afterValue);
@@ -1826,10 +1833,7 @@ fastify.put('/api/orders/:id', async (request, reply) => {
   if (!requirePermission(request, reply, 'orders.update')) return;
   const { id } = request.params;
   const {
-    invoice_number, device_model, quantity,
-    seller_id, city_id, warehouse_id,
-    buyer_name, config_type, seller_description,
-    purchase_number, warranty, related_invoices
+    invoice_number, seller_id, city_id, buyer_name, seller_description, warranty, related_invoices
   } = request.body || {};
 
   try {
@@ -1838,16 +1842,14 @@ fastify.put('/api/orders/:id', async (request, reply) => {
       return reply.status(400).send({ error: 'کارشناس فروش انتخاب‌شده معتبر یا فعال نیست.' });
     }
 
-    const configTypeCheck = await pool.query('SELECT name FROM config_types WHERE name = $1 AND is_active = true LIMIT 1', [String(config_type || '').trim()]);
-    if (configTypeCheck.rowCount === 0) {
-      return reply.status(400).send({ error: 'نوع کانفیگ انتخاب‌شده معتبر نیست.' });
-    }
-    const safeConfigType = configTypeCheck.rows[0].name;
     const beforeResult = await pool.query('SELECT * FROM orders WHERE id = $1', [id]);
     if (beforeResult.rowCount === 0) {
       return reply.status(404).send({ error: 'Order not found' });
     }
 
+    const details = normalizeOrderDetails(request.body || {}, beforeResult.rows[0]);
+    await validateOrderLookups(pool, details, beforeResult.rows[0]);
+    const { first, quantity, items, purchases, purchaseNumber } = details;
     const invoiceYear = (getJalaliDatePart(beforeResult.rows[0].created_at_jalali) || getJalaliDatePart(toJalaliDateTime(new Date()))).split('/')[0] || '';
     const duplicateInvoice = await pool.query(`
       SELECT id FROM orders
@@ -1873,14 +1875,16 @@ fastify.put('/api/orders/:id', async (request, reply) => {
            seller_description = $9,
            purchase_number = $10,
            warranty = $11,
-           related_invoices = $12
+           related_invoices = $12,
+           order_items = $14::jsonb,
+           purchase_entries = $15::jsonb
        WHERE id = $13
        RETURNING *`,
       [
-        invoice_number, device_model, quantity,
-        seller_id, city_id, warehouse_id,
-        buyer_name, safeConfigType, seller_description || '',
-        purchase_number || '', warranty || '', related_invoices || '', id
+        invoice_number, first.device_model, quantity,
+        seller_id, city_id, first.warehouse_id,
+        buyer_name, first.config_type, seller_description || '',
+        purchaseNumber, warranty || '', related_invoices || '', id, JSON.stringify(items), JSON.stringify(purchases)
       ]
     );
 
@@ -1903,7 +1907,7 @@ fastify.put('/api/orders/:id', async (request, reply) => {
     broadcastRealtimeEvent('orders.changed', { order_id: result.rows[0].id });
     return result.rows[0];
   } catch (err) {
-    return reply.status(500).send({ error: err.message });
+    return reply.status(err instanceof OrderDetailsError ? 400 : 500).send({ error: err.message });
   }
 });
 
