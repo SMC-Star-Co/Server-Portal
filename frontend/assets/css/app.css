@@ -3973,6 +3973,7 @@
     max-height: calc(100vh - 32px);
     max-height: calc(100dvh - 32px);
     min-height: 0;
+    overflow: hidden;
     width: min(100%, 820px);
 }
 #orderModal .portal-modal-head, #editOrderModal .portal-modal-head,
@@ -3989,6 +3990,11 @@
     scrollbar-width: thin;
     scrollbar-color: #c4d2e6 transparent;
 }
+#orderModal .form-grid, #editOrderModal .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); min-width: 0; }
+#orderModal .form-grid > *, #editOrderModal .form-grid > * { min-width: 0; }
+#orderModal .form-grid > .col-span-2, #editOrderModal .form-grid > .col-span-2 { grid-column: 1 / -1; }
+#orderModal .form-grid > .field input, #orderModal .form-grid > .field select,
+#editOrderModal .form-grid > .field input, #editOrderModal .form-grid > .field select { width: 100%; min-width: 0; box-sizing: border-box; }
 .invoice-form-footer { padding: 12px 18px; align-items: stretch; }
 .invoice-form-footer .primary-submit { width: auto; flex: 1; }
 .invoice-form-footer .secondary-btn { flex: 0 0 105px; }
@@ -4050,6 +4056,7 @@
     #orderModal .compact-form-modal, #editOrderModal .compact-form-modal { max-height: calc(100dvh - 16px); border-radius: 17px; }
     #orderModal .portal-modal-body, #editOrderModal .portal-modal-body { padding: 12px; }
     .invoice-server-grid { padding: 10px; gap: 9px; }
+    .invoice-server-grid > :first-child, .invoice-server-grid > :nth-child(4) { grid-column: 1 / -1; }
     .invoice-purchases-panel { margin: 0 10px 10px; padding: 8px; }
     .invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) > :last-child { grid-column: 1 / -1; }
@@ -4057,5 +4064,6 @@
     .invoice-form-footer .secondary-btn { flex-basis: 78px; }
 }
 @media (max-width: 360px) {
+    #orderModal .form-grid, #editOrderModal .form-grid { grid-template-columns: minmax(0,1fr); }
     .invoice-server-grid, .invoice-purchase-grid, .invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) { grid-template-columns: 1fr; }
 }
