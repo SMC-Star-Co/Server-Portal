@@ -78,59 +78,15 @@
                         </select>
                     </div>
                     
-                    <div class="field">
-                        <label>مدل سرور</label>
-                        <select id="device_model" required>
-                            <option value="">انتخاب مدل...</option>
-                        </select>
-                    </div>
-
-                    <div class="field">
-                        <label>تعداد</label>
-                        <input type="number" id="quantity" min="1" step="1" onchange="updateOrderItemState('')" oninput="if(this.value < 1) this.value = '';" required>
-                    </div>
-                    
-                    <div class="field">
-                        <label>نوع کانفیگ</label>
-                        <select id="config_type" required>
-                            <option value="">انتخاب...</option>
-                            <option value="Base">Base</option>
-                            <option value="Config">Config</option>
-                        </select>
-                    </div>
-
-                    <div class="field">
-                        <label>انبار</label>
-                        <select id="warehouse_id" onchange="toggleWarehouseLogic()" required>
-                            <option value="">انتخاب...</option>
-                        </select>
-                    </div>
-                    
-                    <div class="col-span-2 portal-order-items-extra">
-                        <div id="extra_order_items"></div>
-                        <button type="button" class="soft-primary-btn" onclick="addOrderItem('')">+ افزودن مدل سرور</button>
-                        <span id="order_total_quantity" class="order-detail-total"></span>
-                    </div>
-                    <div class="col-span-2 modal-section-card">
-                        <div class="section-title-row"><div class="section-title-text">شماره خرید (سرور)</div></div>
-                        <div class="purchase-detail-row">
-                            <div class="field"><label>شماره خرید</label>
-                                <input type="text" id="purchase_number" inputmode="numeric" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
-                            </div>
-                            <div class="field purchase-quantity-field" hidden><label>تعداد دستگاه</label>
-                                <input type="number" id="purchase_quantity" min="1" step="1" disabled>
-                            </div>
+                    <section class="invoice-servers-section col-span-2" aria-label="سرورهای فاکتور">
+                        <div class="invoice-servers-heading">
+                            <div><h4>سرورهای فاکتور</h4></div>
+                            <span id="order_total_quantity" class="order-detail-total" aria-live="polite">تعداد کل: ۰ دستگاه</span>
                         </div>
-                        <div id="extra_purchase_entries"></div>
-                        <button type="button" class="soft-primary-btn" onclick="addPurchaseEntry('')">+ افزودن شماره خرید</button>
-                    </div>
-
-                    <div class="field">
-                        <label>گارانتی</label>
-                        <select id="warranty" class="locked-field" disabled>
-                            <option value="">انتخاب...</option>
-                        </select>
-                    </div>
+                        <div id="legacy_purchase_notice" class="invoice-legacy-notice" hidden></div>
+                        <div id="extra_order_items" class="invoice-server-list"></div>
+                        <button type="button" class="invoice-add-server" onclick="addOrderItem('', {}, true)">+ افزودن سرور</button>
+                    </section>
 
                     <div class="field col-span-2">
                         <label>توضیحات فروشنده</label>
@@ -148,10 +104,11 @@
                         <div id="rel_invoices_list" class="flex flex-wrap gap-2 mt-3"></div>
                     </div>
 
-                    <div class="col-span-2 mt-1">
-                        <button type="button" onclick="handleOrderSubmit()" class="primary-submit">تایید و ثبت فاکتور</button>
-                    </div>
                 </form>
+            </div>
+            <div class="portal-modal-footer invoice-form-footer">
+                <button type="button" onclick="handleOrderSubmit()" class="primary-submit flex-1">تایید و ثبت فاکتور</button>
+                <button type="button" onclick="closeOrderModal()" class="secondary-btn">انصراف</button>
             </div>
         </div>
     </div>
@@ -312,59 +269,21 @@
                         <select id="edit_city_id" required></select>
                     </div>
                     
-                    <div class="field">
-                        <label>مدل سرور</label>
-                        <select id="edit_device_model" required></select>
-                    </div>
-
-                    <div class="field">
-                        <label>تعداد</label>
-                        <input type="number" id="edit_quantity" min="1" step="1" onchange="updateOrderItemState('edit_')" oninput="if(this.value < 1) this.value = '';" required>
-                    </div>
-                    
-                    <div class="field">
-                        <label>نوع کانفیگ</label>
-                        <select id="edit_config_type" required>
-                            <option value="Base">Base</option>
-                            <option value="Config">Config</option>
-                        </select>
-                    </div>
-
-                    <div class="field">
-                        <label>انبار</label>
-                        <select id="edit_warehouse_id" onchange="toggleEditWarehouseLogic()" required></select>
-                    </div>
-                    
-                    <div class="col-span-2 portal-order-items-extra">
-                        <div id="edit_extra_order_items"></div>
-                        <button type="button" class="soft-primary-btn" onclick="addOrderItem('edit_')">+ افزودن مدل سرور</button>
-                        <span id="edit_order_total_quantity" class="order-detail-total"></span>
-                    </div>
-                    <div class="col-span-2 modal-section-card">
-                        <div class="section-title-row"><div class="section-title-text">شماره خرید (سرور)</div></div>
-                        <div class="purchase-detail-row">
-                            <div class="field"><label>شماره خرید</label>
-                                <input type="text" id="edit_purchase_number" inputmode="numeric" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
-                            </div>
-                            <div class="field purchase-quantity-field" hidden><label>تعداد دستگاه</label>
-                                <input type="number" id="edit_purchase_quantity" min="1" step="1" disabled>
-                            </div>
+                    <section class="invoice-servers-section col-span-2" aria-label="سرورهای فاکتور">
+                        <div class="invoice-servers-heading">
+                            <div><h4>سرورهای فاکتور</h4></div>
+                            <span id="edit_order_total_quantity" class="order-detail-total" aria-live="polite">تعداد کل: ۰ دستگاه</span>
                         </div>
-                        <div id="edit_extra_purchase_entries"></div>
-                        <button type="button" class="soft-primary-btn" onclick="addPurchaseEntry('edit_')">+ افزودن شماره خرید</button>
-                    </div>
+                        <div id="edit_legacy_purchase_notice" class="invoice-legacy-notice" hidden></div>
+                        <div id="edit_extra_order_items" class="invoice-server-list"></div>
+                        <button type="button" class="invoice-add-server" onclick="addOrderItem('edit_', {}, true)">+ افزودن سرور</button>
+                    </section>
 
-                    <div class="field">
-                        <label>گارانتی</label>
-                        <select id="edit_warranty" class="locked-field" disabled></select>
-                    </div>
-
-
-                    <div class="col-span-2 mt-1 flex gap-3">
-                        <button type="button" id="editOrderSaveBtn" onclick="handleEditOrderSubmit()" class="primary-submit flex-1">ذخیره ویرایش فاکتور</button>
-                        <button type="button" onclick="closeEditOrderModal()" class="secondary-btn">انصراف</button>
-                    </div>
                 </form>
+            </div>
+            <div class="portal-modal-footer invoice-form-footer">
+                <button type="button" id="editOrderSaveBtn" onclick="handleEditOrderSubmit()" class="primary-submit flex-1">ذخیره ویرایش فاکتور</button>
+                <button type="button" onclick="closeEditOrderModal()" class="secondary-btn">انصراف</button>
             </div>
         </div>
     </div>

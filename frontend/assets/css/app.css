@@ -3965,19 +3965,97 @@
 }
 .portal-update-notice[hidden] { display: none !important; }
 
-/* Multi-item invoices and purchase references */
-.portal-order-items-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.portal-order-items-extra > div { flex-basis: 100%; }
-.order-detail-item-row, .purchase-detail-row { display: grid; gap: 8px; align-items: end; padding: 8px 0; }
-.order-detail-item-row { grid-template-columns: minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) auto; border-top: 1px solid #dbe4f0; }
-.purchase-detail-row { grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; }
-.purchase-quantity-field[hidden] { display: none !important; }
-.order-detail-total { color: #2155ad; font-weight: 700; margin: 6px 0; }
+/* Invoice editor: independently scrollable content, fixed header and actions. */
+#orderModal, #editOrderModal { padding: 16px; }
+#orderModal .compact-form-modal, #editOrderModal .compact-form-modal {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    min-height: 0;
+    width: min(100%, 820px);
+}
+#orderModal .portal-modal-head, #editOrderModal .portal-modal-head,
+#orderModal .invoice-form-footer, #editOrderModal .invoice-form-footer { flex: 0 0 auto; }
+#orderModal .portal-modal-body, #editOrderModal .portal-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scroll-padding: 12px;
+    padding: 18px 22px 22px;
+    scrollbar-width: thin;
+    scrollbar-color: #c4d2e6 transparent;
+}
+.invoice-form-footer { padding: 12px 18px; align-items: stretch; }
+.invoice-form-footer .primary-submit { width: auto; flex: 1; }
+.invoice-form-footer .secondary-btn { flex: 0 0 105px; }
+.invoice-servers-section { grid-column: 1 / -1; display: grid; gap: 12px; margin-top: 8px; min-width: 0; }
+.invoice-servers-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0 3px; border-top: 1px solid #dfe7f2; }
+.invoice-servers-heading h4 { margin: 0; color: #1e3a72; font-size: 15px; font-weight: 900; }
+.order-detail-total { color: #2155ad; font-weight: 800; font-size: 12px; background: #edf4ff; border: 1px solid #dce8fa; padding: 7px 11px; border-radius: 10px; width: fit-content; }
+.invoice-server-list { display: grid; gap: 12px; min-width: 0; }
+.invoice-server-card {
+    border: 1px solid #d9e3f0;
+    border-radius: 17px;
+    background: #ffffff;
+    overflow: hidden;
+    min-width: 0;
+    box-shadow: 0 3px 12px rgba(30,58,114,.045);
+}
+.invoice-server-card-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: #f0f5fc; border-bottom: 1px solid #e1e9f5; }
+.invoice-server-card-title { display: flex; align-items: center; gap: 8px; color: #1e3a72; font-size: 13px; }
+.invoice-server-index { display: inline-grid; place-items: center; width: 27px; height: 27px; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 800; }
+.invoice-remove-server, .invoice-remove-purchase { padding: 5px 9px; border: 1px solid #f3d4d4; border-radius: 8px; background: #fff6f6; color: #b91c1c; font-size: 11px; font-weight: 800; cursor: pointer; }
+.invoice-server-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 14px; }
+.invoice-server-grid .field, .invoice-purchase-grid .field { min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.invoice-server-grid .field > span, .invoice-purchase-grid .field > span { display: block; color: #475569; font-size: 11px; font-weight: 800; margin-inline-start: 3px; }
+.invoice-server-grid .field input, .invoice-server-grid .field select, .invoice-purchase-grid .field input, .invoice-purchase-grid .field select { width: 100%; min-width: 0; min-height: 38px; box-sizing: border-box; font-size: 12px; }
+.invoice-required { color: #b42318; }
+.invoice-model-warranty { grid-column: 1 / -1; }
+.invoice-model-warranty select:disabled { background: #ecf0f6; opacity: .7; cursor: not-allowed; }
+.invoice-purchases-panel { margin: 0 14px 14px; padding: 12px; border: 1px solid #d4e4fb; border-radius: 13px; background: #f3f7fe; min-width: 0; }
+.invoice-purchase-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #2454a1; font-size: 12px; margin-bottom: 10px; }
+.invoice-purchase-heading > span { border-radius: 7px; background: #e1edff; padding: 3px 8px; font-size: 10px; font-weight: 800; }
+.invoice-purchase-list { display: grid; gap: 8px; }
+.invoice-purchase-row { background: #fff; border: 1px solid #dfe8f4; border-radius: 11px; padding: 10px; min-width: 0; }
+.invoice-purchase-row-head { display: flex; justify-content: space-between; align-items: center; color: #475569; font-size: 11px; font-weight: 800; margin-bottom: 7px; min-height: 23px; }
+.invoice-purchase-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) { grid-template-columns: minmax(0,1.25fr) minmax(0,.8fr) minmax(0,1fr); }
+.invoice-add-server, .invoice-add-purchase { border: 1px dashed #81a9e8; border-radius: 12px; color: #164b9e; background: #f2f7ff; font-weight: 800; cursor: pointer; padding: 11px 14px; font-size: 13px; }
+.invoice-add-server { width: 100%; }
+.invoice-add-purchase { padding: 7px 11px; background: #fff; font-size: 11px; margin-top: 10px; border-style: solid; }
+.invoice-add-server:hover, .invoice-add-purchase:hover { background: #e7f0ff; border-color: #2563eb; }
+.invoice-purchase-total { margin-top: 9px; color: #2454a1; font-size: 11px; font-weight: 750; }
+.invoice-purchase-total.is-over-limit { color: #b91c1c; }
+.invoice-legacy-notice { background: #fffbeb; color: #854d0e; border: 1px solid #fde68a; padding: 12px; border-radius: 12px; font-size: 12px; line-height: 1.9; }
+.invoice-legacy-notice p { margin: 5px 0; }
+.invoice-legacy-notice label { display: flex; align-items: center; gap: 6px; }
+.invoice-server-card [hidden], .invoice-legacy-notice[hidden] { display: none !important; }
 .order-model-link { background: none; border: 0; padding: 0; font: inherit; color: #2563eb; font-weight: 700; cursor: pointer; }
 .order-model-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .order-model-details { overflow-x: auto; }
 .order-model-details table { width: 100%; border-collapse: collapse; text-align: center; }
 .order-model-details th, .order-model-details td { padding: 10px 6px; border-bottom: 1px solid #e2e8f0; }
+.info-modal-card { display: flex; flex-direction: column; max-height: calc(100dvh - 40px); }
+.info-modal-head, .info-modal-footer { flex: 0 0 auto; }
+.info-modal-body { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.invoice-info-server { border: 1px solid #dae4f0; border-radius: 13px; padding: 12px; margin: 9px 0; background: #f8fafc; }
+.invoice-info-server-head { display: flex; gap: 10px; justify-content: space-between; align-items: center; color: #1e3a72; margin-bottom: 8px; font-weight: 800; }
+.invoice-info-server .info-detail-grid { gap: 7px; }
 @media (max-width: 640px) {
-  .order-detail-item-row, .purchase-detail-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+    #orderModal, #editOrderModal { padding: 8px; }
+    #orderModal .compact-form-modal, #editOrderModal .compact-form-modal { max-height: calc(100dvh - 16px); border-radius: 17px; }
+    #orderModal .portal-modal-body, #editOrderModal .portal-modal-body { padding: 12px; }
+    .invoice-server-grid { padding: 10px; gap: 9px; }
+    .invoice-purchases-panel { margin: 0 10px 10px; padding: 8px; }
+    .invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) > :last-child { grid-column: 1 / -1; }
+    .invoice-form-footer { padding: 9px 12px; gap: 8px; }
+    .invoice-form-footer .secondary-btn { flex-basis: 78px; }
+}
+@media (max-width: 360px) {
+    .invoice-server-grid, .invoice-purchase-grid, .invoice-purchase-grid:has(.purchase-quantity-field:not([hidden])) { grid-template-columns: 1fr; }
 }

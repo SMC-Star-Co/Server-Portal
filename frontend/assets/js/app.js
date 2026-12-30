@@ -167,7 +167,6 @@ const API_URL = '/api';
             clearOrderDetailRows('');
             relInvoices = [];
             if (typeof renderRelInvoices === 'function') renderRelInvoices();
-            if (typeof toggleWarehouseLogic === 'function') toggleWarehouseLogic();
         }
 
         function clearModalInputs(modalId) {
@@ -1608,10 +1607,36 @@ const API_URL = '/api';
                 config_type: order.config_type, warehouse_id: order.warehouse_id, warehouse_name: order.warehouse_name}];
         }
 
+        function hasOrderItemPurchases(order) {
+            const rows = orderItemRows(order);
+            return rows.length > 0 && rows.every(row => Array.isArray(row.purchase_entries));
+        }
+
         function orderPurchaseRows(order) {
+            if (hasOrderItemPurchases(order)) {
+                return orderItemRows(order).flatMap((row,item_index) => row.purchase_entries.map(p => ({...p,item_index,model_name:row.model_name})));
+            }
             if (Array.isArray(order.purchase_entries) && order.purchase_entries.length) return order.purchase_entries;
             const number = String(order.purchase_number || '').replace(/^K/i, '').trim();
             return number ? [{number, quantity: null}] : [];
+        }
+
+        function isInternalOrderWarehouse(name) {
+            return String(name || '').trim() === 'داخلی';
+        }
+
+        function prepareOrderItemEdit(order) {
+            const rows = orderItemRows(order);
+            if (hasOrderItemPurchases(order)) return {rows, unassigned:[]};
+            const purchases = orderPurchaseRows(order);
+            const internal = rows.map((row,i)=>isInternalOrderWarehouse(row.warehouse_name) ? i : -1).filter(i=>i>=0);
+            const target = internal.length === 1 ? internal[0] : -1;
+            const prepared = rows.map((row,i)=>({
+                ...row,
+                warranty: rows.length === 1 || i === target ? String(order.warranty || '') : '',
+                purchase_entries: i === target ? purchases.map(p=>({...p, warranty:String(p.warranty || order.warranty || '')})) : []
+            }));
+            return {rows:prepared, unassigned:target === -1 ? purchases : []};
         }
 
         function selectOrderValue(select, value, label) {
@@ -1625,112 +1650,192 @@ const API_URL = '/api';
             select.value = val;
         }
 
-        function addOrderItem(prefix, existing = {}) {
-            const host = document.getElementById(prefix + 'extra_order_items');
-            if (host.children.length >= 99) return;
-            const row = document.createElement('div');
-            row.className = 'order-detail-item-row';
-            for (const [field, label, name] of [['device_model','مدل سرور','model_name'],['quantity','تعداد',''],['config_type','نوع کانفیگ',''],['warehouse_id','انبار','warehouse_name']]) {
-                const wrapper = document.createElement('div');
-                wrapper.className = 'field';
-                const title = document.createElement('label');
-                title.textContent = label;
-                const control = document.getElementById(prefix + field).cloneNode(true);
-                control.removeAttribute('id');
-                control.removeAttribute('onchange');
-                control.removeAttribute('oninput');
-                control.dataset.itemField = field;
-                control.required = true;
-                if (field === 'quantity') control.value = existing[field] || '';
-                else selectOrderValue(control, existing[field], existing[name]);
-                control.addEventListener('input', () => updateOrderItemState(prefix));
-                title.append(control);
-                wrapper.append(title);
-                row.append(wrapper);
-            }
-            const remove = document.createElement('button');
-            remove.type = 'button'; remove.className = 'inline-action-btn inline-action-red';
-            remove.textContent = 'حذف';
-            remove.onclick = () => { row.remove(); updateOrderItemState(prefix); };
-            row.append(remove); host.append(row);
-            updateOrderItemState(prefix);
+        const ORDER_ITEM_SELECTS = {
+            device_model: {list:'models',placeholder:'انتخاب مدل...'},
+            config_type: {list:'config_types',placeholder:'انتخاب کانفیگ...',byName:true},
+            warehouse_id: {list:'warehouses',placeholder:'انتخاب انبار...'},
+            warranty: {list:'warranties',placeholder:'انتخاب گارانتی...'}
+        };
+
+        function fillOrderItemSelect(select, type) {
+            const config = ORDER_ITEM_SELECTS[type];
+            updateLiveSelect(select, [{value:'',label:config.placeholder}, ...(metadataStore[config.list] || []).map(item=>({value:String(config.byName ? item.name : item.id),label:String(item.name)}))]);
         }
 
-        function readOrderItems(prefix) {
-            const get = field => document.getElementById(prefix + field).value;
-            const fields = ['device_model','quantity','config_type','warehouse_id'];
-            const first = Object.fromEntries(fields.map(field => [field,get(field)]));
-            const rest = Array.from(document.getElementById(prefix+'extra_order_items').children, row =>
-                Object.fromEntries(fields.map(field => [field,row.querySelector('[data-item-field="'+field+'"]').value])));
-            return [first,...rest].map(row => ({...row,device_model:Number(row.device_model), quantity:Number(row.quantity), warehouse_id:Number(row.warehouse_id)}));
+        function refreshOrderItemSelects() {
+            document.querySelectorAll('.invoice-server-list select[data-item-field]').forEach(select => fillOrderItemSelect(select,select.dataset.itemField));
+            document.querySelectorAll('.invoice-server-list select[data-item-warranty], .invoice-server-list select[data-purchase-warranty]').forEach(select => fillOrderItemSelect(select,'warranty'));
+        }
+
+        function normalizePurchaseInput(value) {
+            return String(value || '').replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/[^0-9]/g,'');
+        }
+
+        function addOrderItem(prefix, existing = {}, reveal = false) {
+            const host = document.getElementById(prefix + 'extra_order_items');
+            if (!host || host.children.length >= 100) return;
+            const card = document.createElement('article');
+            card.className = 'invoice-server-card';
+            card.innerHTML = `
+                <div class="invoice-server-card-head">
+                    <div class="invoice-server-card-title"><span class="invoice-server-index"></span><strong>سرور</strong></div>
+                    <button type="button" class="invoice-remove-server" data-remove-server>حذف سرور</button>
+                </div>
+                <div class="invoice-server-grid">
+                    <label class="field"><span>مدل سرور <span class="invoice-required">*</span></span><select data-item-field="device_model" required></select></label>
+                    <label class="field"><span>تعداد <span class="invoice-required">*</span></span><input data-item-field="quantity" type="number" min="1" step="1" inputmode="numeric" required placeholder="تعداد دستگاه"></label>
+                    <label class="field"><span>نوع کانفیگ <span class="invoice-required">*</span></span><select data-item-field="config_type" required></select></label>
+                    <label class="field"><span>انبار <span class="invoice-required">*</span></span><select data-item-field="warehouse_id" required></select></label>
+                    <label class="field invoice-model-warranty"><span>گارانتی <span class="invoice-required">*</span></span><select data-item-warranty></select></label>
+                </div>
+                <section class="invoice-purchases-panel" data-purchases-panel hidden aria-label="اطلاعات خرید این سرور">
+                    <div class="invoice-purchase-heading"><strong>اطلاعات خرید و گارانتی</strong><span>انبار داخلی</span></div>
+                    <div class="invoice-purchase-list" data-purchase-list></div>
+                    <button type="button" class="invoice-add-purchase" data-add-purchase>+ افزودن شماره خرید</button>
+                    <div class="invoice-purchase-total" data-purchase-total aria-live="polite" hidden></div>
+                </section>`;
+            for (const [field,name] of [['device_model','model_name'],['config_type','config_type'],['warehouse_id','warehouse_name']]) {
+                const select = card.querySelector('[data-item-field="'+field+'"]');
+                fillOrderItemSelect(select,field);
+                selectOrderValue(select,existing[field],existing[name]);
+            }
+            card.querySelector('[data-item-field="quantity"]').value = existing.quantity || '';
+            const warranty = card.querySelector('[data-item-warranty]');
+            fillOrderItemSelect(warranty,'warranty');
+            selectOrderValue(warranty,existing.warranty,formatWarrantyValue(existing.warranty));
+            const purchases = Array.isArray(existing.purchase_entries) ? existing.purchase_entries : [];
+            (purchases.length ? purchases : [{}]).forEach(p=>addPurchaseEntry(card,p));
+            card.querySelector('[data-add-purchase]').onclick = () => { addPurchaseEntry(card); updateOrderCard(card); };
+            card.querySelector('[data-remove-server]').onclick = () => {
+                if (host.children.length <= 1) return;
+                card.remove(); updateOrderItemState(prefix);
+            };
+            card.addEventListener('input',()=> { updateOrderCard(card); updateOrderItemState(prefix); });
+            card.addEventListener('change',()=> { updateOrderCard(card); updateOrderItemState(prefix); });
+            host.append(card);
+            updateOrderCard(card);
+            updateOrderItemState(prefix);
+            if (reveal) {
+                card.scrollIntoView({block:'nearest',behavior:'smooth'});
+                card.querySelector('[data-item-field="device_model"]').focus({preventScroll:true});
+            }
+        }
+
+        function addPurchaseEntry(card, existing = {}) {
+            const list = card.querySelector('[data-purchase-list]');
+            if (list.children.length >= 100) return;
+            const row = document.createElement('div');
+            row.className = 'invoice-purchase-row';
+            row.innerHTML = `
+                <div class="invoice-purchase-row-head"><span data-purchase-index></span><button type="button" class="invoice-remove-purchase" data-remove-purchase>حذف</button></div>
+                <div class="invoice-purchase-grid">
+                    <label class="field"><span>شماره خرید <span class="invoice-required">*</span></span><input type="text" inputmode="numeric" maxlength="100" data-purchase-number placeholder="شماره خرید"></label>
+                    <label class="field purchase-quantity-field" hidden><span>تعداد دستگاه <span class="invoice-required">*</span></span><input type="number" min="1" step="1" inputmode="numeric" data-purchase-quantity placeholder="تعداد"></label>
+                    <label class="field"><span>گارانتی <span class="invoice-required">*</span></span><select data-purchase-warranty></select></label>
+                </div>`;
+            const number = row.querySelector('[data-purchase-number]');
+            number.value = normalizePurchaseInput(existing.number);
+            number.oninput = () => { number.value = normalizePurchaseInput(number.value); };
+            row.querySelector('[data-purchase-quantity]').value = existing.quantity ?? '';
+            const warranty = row.querySelector('[data-purchase-warranty]');
+            fillOrderItemSelect(warranty,'warranty');
+            selectOrderValue(warranty,existing.warranty,formatWarrantyValue(existing.warranty));
+            row.querySelector('[data-remove-purchase]').onclick = () => {
+                if (list.children.length <= 1) return;
+                row.remove(); updateOrderCard(card);
+            };
+            list.append(row);
+        }
+
+        function updateOrderCard(card) {
+            const warehouse = card.querySelector('[data-item-field="warehouse_id"]');
+            const internal = isInternalOrderWarehouse(warehouse.options[warehouse.selectedIndex]?.textContent);
+            const panel = card.querySelector('[data-purchases-panel]');
+            const modelWarranty = card.querySelector('[data-item-warranty]');
+            panel.hidden = !internal;
+            modelWarranty.closest('label').hidden = internal;
+            modelWarranty.disabled = internal || !warehouse.value;
+            modelWarranty.required = !modelWarranty.disabled;
+            card.dataset.internal = internal ? 'true' : 'false';
+            const rows = Array.from(card.querySelector('[data-purchase-list]').children);
+            const multi = rows.length > 1;
+            let total = 0;
+            rows.forEach((row,i)=>{
+                row.querySelector('[data-purchase-index]').textContent = 'خرید ' + (i+1).toLocaleString('fa-IR');
+                const remove = row.querySelector('[data-remove-purchase]');
+                remove.hidden = !multi; remove.disabled = !internal || !multi;
+                const number = row.querySelector('[data-purchase-number]');
+                const qty = row.querySelector('[data-purchase-quantity]');
+                const warranty = row.querySelector('[data-purchase-warranty]');
+                number.disabled = warranty.disabled = !internal;
+                number.required = warranty.required = internal;
+                qty.disabled = !internal || !multi;
+                qty.required = internal && multi;
+                qty.closest('label').hidden = !multi;
+                total += Number(qty.value || 0);
+            });
+            card.querySelector('[data-add-purchase]').disabled = !internal;
+            const summary = card.querySelector('[data-purchase-total]');
+            summary.hidden = !internal || !multi;
+            const capacity = Number(card.querySelector('[data-item-field="quantity"]').value || 0);
+            summary.classList.toggle('is-over-limit',total>capacity);
+            summary.textContent = 'مجموع تعداد خرید: ' + total.toLocaleString('fa-IR') + ' از ' + capacity.toLocaleString('fa-IR') + ' دستگاه';
         }
 
         function updateOrderItemState(prefix) {
-            const host = document.getElementById(prefix + 'extra_order_items');
+            const host = document.getElementById(prefix+'extra_order_items');
             if (!host) return;
-            const items = readOrderItems(prefix);
-            document.getElementById(prefix+'order_total_quantity').textContent = items.length > 1 ? 'تعداد کل: ' + items.reduce((sum,row)=>sum+row.quantity,0) : '';
-            const warehouses = [document.getElementById(prefix+'warehouse_id'), ...host.querySelectorAll('[data-item-field="warehouse_id"]')];
-            const internal = warehouses.some(wh => wh.options[wh.selectedIndex]?.text === 'داخلی');
-            const war = document.getElementById(prefix + 'warranty');
-            war.disabled = !internal; war.required = internal;
-            war.classList.toggle('locked-field', !internal);
-            if (!internal) war.value = '';
-            updatePurchaseFields(prefix);
-        }
-
-        function toggleWarehouseLogic() { updateOrderItemState(''); }
-        function toggleEditWarehouseLogic() { updateOrderItemState('edit_'); }
-
-        function addPurchaseEntry(prefix, existing = {}) {
-            const host = document.getElementById(prefix+'extra_purchase_entries');
-            if (host.children.length >= 99) return;
-            const row = document.createElement('div');
-            row.className = 'purchase-detail-row';
-            row.innerHTML = '<div class="field"><label>شماره خرید<input type="text" inputmode="numeric" data-purchase-number required></label></div><div class="field purchase-quantity-field"><label>تعداد دستگاه<input type="number" min="1" step="1" data-purchase-quantity required></label></div><button type="button" class="inline-action-btn inline-action-red">حذف</button>';
-            const number = row.querySelector('[data-purchase-number]');
-            number.value = existing.number || '';
-            number.oninput = () => { number.value = number.value.replace(/[^0-9]/g,''); };
-            row.querySelector('[data-purchase-quantity]').value = existing.quantity ?? '';
-            row.querySelector('button').onclick = () => { row.remove(); updatePurchaseFields(prefix); };
-            host.append(row); updatePurchaseFields(prefix);
-        }
-
-        function updatePurchaseFields(prefix) {
-            const first = document.getElementById(prefix+'purchase_number');
-            const qty = document.getElementById(prefix+'purchase_quantity');
-            const multi = document.getElementById(prefix+'extra_purchase_entries').children.length > 0;
-            first.required = multi || document.getElementById(prefix+'warranty').required;
-            qty.disabled = !multi; qty.required = multi;
-            qty.closest('.purchase-quantity-field').hidden = !multi;
-            if (!multi) qty.value = '';
-        }
-
-        function readPurchaseEntries(prefix, total) {
-            const first = document.getElementById(prefix+'purchase_number').value.trim();
-            const rows = Array.from(document.getElementById(prefix+'extra_purchase_entries').children, row => ({
-                number: row.querySelector('[data-purchase-number]').value.trim(), quantity: Number(row.querySelector('[data-purchase-quantity]').value)
-            }));
-            if (!first && !rows.length) return [];
-            rows.unshift({number:first, quantity: rows.length ? Number(document.getElementById(prefix+'purchase_quantity').value) : null});
-            const keys = rows.map(row=>row.number.replace(/^0+(?=\d)/,''));
-            if (new Set(keys).size !== rows.length) throw new Error('شماره خرید تکراری است.');
-            if (rows.length > 1 && rows.some(row=>!row.number || !Number.isSafeInteger(row.quantity) || row.quantity < 1)) throw new Error('تعداد دستگاه برای هر شماره خرید الزامی است.');
-            if (rows.reduce((sum,row)=>sum+(row.quantity||0),0)>total) throw new Error('مجموع تعداد خریدها نباید از تعداد کل دستگاه‌ها بیشتر باشد.');
-            return rows;
+            let total = 0;
+            Array.from(host.children).forEach((card,i)=>{
+                card.querySelector('.invoice-server-index').textContent = (i+1).toLocaleString('fa-IR');
+                const remove = card.querySelector('[data-remove-server]');
+                remove.hidden = host.children.length <= 1;
+                remove.disabled = host.children.length <= 1;
+                total += Number(card.querySelector('[data-item-field="quantity"]').value || 0);
+            });
+            document.getElementById(prefix+'order_total_quantity').textContent = 'تعداد کل: ' + total.toLocaleString('fa-IR') + ' دستگاه';
         }
 
         function readOrderDetails(prefix) {
-            const items = readOrderItems(prefix);
-            const total = items.reduce((sum,row)=>sum+row.quantity,0);
-            const purchases = readPurchaseEntries(prefix,total);
-            return {...items[0], quantity:total, order_items:items, purchase_entries:purchases, purchase_number:purchases[0]?.number || ''};
+            const host = document.getElementById(prefix+'extra_order_items');
+            const items = Array.from(host.children,(card,index)=>{
+                const field = name => card.querySelector('[data-item-field="'+name+'"]').value;
+                const quantity = Number(field('quantity'));
+                const internal = card.dataset.internal === 'true';
+                const rows = internal ? Array.from(card.querySelector('[data-purchase-list]').children) : [];
+                const purchases = rows.map(row=>({
+                    number:row.querySelector('[data-purchase-number]').value.trim(),
+                    quantity:rows.length > 1 ? Number(row.querySelector('[data-purchase-quantity]').value) : null,
+                    warranty:row.querySelector('[data-purchase-warranty]').value
+                }));
+                const label = 'سرور ' + (index+1).toLocaleString('fa-IR') + ': ';
+                const keys = purchases.map(p=>p.number.replace(/^0+(?=\d)/,''));
+                if (new Set(keys).size !== keys.length) throw new Error(label+'شماره خرید تکراری است.');
+                if (purchases.reduce((sum,p)=>sum+(p.quantity||0),0)>quantity) throw new Error(label+'مجموع تعداد خرید بیشتر از تعداد این سرور است.');
+                const warranty = internal ? (purchases.length===1 ? purchases[0].warranty : '') : card.querySelector('[data-item-warranty]').value;
+                return {device_model:Number(field('device_model')),quantity,config_type:field('config_type'),warehouse_id:Number(field('warehouse_id')),warranty,purchase_entries:purchases};
+            });
+            const purchases = items.flatMap((row,item_index)=>row.purchase_entries.map(p=>({...p,item_index})));
+            const notice = document.getElementById(prefix+'legacy_purchase_notice');
+            return {...items[0],quantity:items.reduce((sum,row)=>sum+row.quantity,0),order_items:items,
+                purchase_entries:purchases,purchase_number:purchases[0]?.number || '',
+                warranty:items[0]?.warranty || items[0]?.purchase_entries[0]?.warranty || '',
+                legacy_purchase_ack:notice?.querySelector('input')?.checked === true};
         }
 
         function clearOrderDetailRows(prefix) {
-            for (const name of ['extra_order_items','extra_purchase_entries']) document.getElementById(prefix+name)?.replaceChildren();
-            const qty = document.getElementById(prefix+'purchase_quantity');
-            if (qty) qty.value = '';
+            document.getElementById(prefix+'extra_order_items')?.replaceChildren();
+            const notice = document.getElementById(prefix+'legacy_purchase_notice');
+            if (notice) { notice.hidden = true; notice.replaceChildren(); }
+            updateOrderItemState(prefix);
+        }
+
+        function showLegacyPurchaseNotice(prefix, purchases, warranty) {
+            const notice = document.getElementById(prefix+'legacy_purchase_notice');
+            if (!purchases.length) return;
+            notice.hidden = false;
+            const summary = purchases.map(p=>formatPurchaseNumber(p.number)+(p.quantity ? ' ('+p.quantity+' دستگاه)' : '')).join('، ');
+            notice.innerHTML = `<strong>شماره خریدهای قبلی</strong><p>${escapeHtml(summary)}${warranty ? ' — گارانتی: '+escapeHtml(formatWarrantyValue(warranty)) : ''}</p><p>ارتباط این خریدها با مدل‌های سرور در نسخه قبلی مشخص نشده است. آن‌ها را در سرور مربوط وارد کنید.</p><label><input type="checkbox" required> اطلاعات خریدهای قبلی را بررسی و اصلاح کردم.</label>`;
         }
 
         function openOpsModalById(orderId) {
@@ -2108,36 +2213,32 @@ const API_URL = '/api';
 
             const source = pendingOrderEdit || order;
             clearOrderDetailRows('edit_');
-            const items = orderItemRows(source);
-            const first = items[0];
+            const prepared = prepareOrderItemEdit(source);
             document.getElementById('edit_invoice_number').value = source.invoice_number || '';
             document.getElementById('edit_buyer_name').value = source.buyer_name || '';
-            selectOrderValue(document.getElementById('edit_device_model'), first.device_model, first.model_name);
             document.getElementById('edit_city_id').value = source.city_id || '';
-            selectOrderValue(document.getElementById('edit_warehouse_id'), first.warehouse_id, first.warehouse_name);
-            selectOrderValue(document.getElementById('edit_config_type'), first.config_type || 'Base');
             document.getElementById('edit_seller_id').value = source.seller_id || '';
-            document.getElementById('edit_quantity').value = first.quantity || '';
-            const purchases = orderPurchaseRows(source);
-            document.getElementById('edit_purchase_number').value = purchases[0]?.number || '';
-            items.slice(1).forEach(row => addOrderItem('edit_',row));
-            purchases.slice(1).forEach(row => addPurchaseEntry('edit_',row));
-            document.getElementById('edit_purchase_quantity').value = purchases[0]?.quantity ?? '';
-            document.getElementById('edit_warranty').value = source.warranty || '';
-            toggleEditWarehouseLogic();
+            prepared.rows.forEach(row => addOrderItem('edit_',row));
+            const originalLegacy = prepareOrderItemEdit(order);
+            showLegacyPurchaseNotice('edit_',originalLegacy.unassigned,order.warranty);
+            const acknowledgement = document.querySelector('#edit_legacy_purchase_notice input');
+            if (acknowledgement && pendingOrderEdit?.legacy_purchase_ack === true) acknowledgement.checked = true;
 
             document.getElementById('editOrderModal').style.display = 'flex';
+            document.querySelector('#editOrderModal .portal-modal-body').scrollTop = 0;
         }
 
         function closeEditOrderModal() {
             document.getElementById('editOrderModal').style.display = 'none';
             clearModalInputs('editOrderModal');
+            clearOrderDetailRows('edit_');
         }
 
         async function handleEditOrderSubmit() {
             if (!requireClientPermission('orders.update')) return;
             const form = document.getElementById('editOrderForm');
             if (!form.checkValidity()) {
+                form.reportValidity();
                 showAppToast('لطفاً همه فیلدهای الزامی را کامل کنید.', 'error');
                 return;
             }
@@ -2155,7 +2256,6 @@ const API_URL = '/api';
                 city_id: parseInt(document.getElementById('edit_city_id').value),
                 seller_id: parseInt(document.getElementById('edit_seller_id').value),
                 seller_description: order.seller_description || '',
-                warranty: document.getElementById('edit_warranty').value,
                 related_invoices: opsRelInvoices.join(', ')
             };
 
@@ -2277,11 +2377,35 @@ const API_URL = '/api';
                 : highlightSearchText(name);
         }
 
+        function renderPurchaseInfo(purchase, quantity, showQuantity) {
+            const display = formatPurchaseNumber(purchase.number);
+            return `<div class="info-detail-item polished-info-item"><span class="info-detail-label">شماره خرید${showQuantity ? ' — ' + escapeHtml(purchase.quantity ?? quantity) + ' دستگاه' : ''}</span>
+                <button type="button" class="info-value-pill info-value-copy purchase-value-pill" data-purchase-copy="${escapeAttr(display)}" onclick="copyToClipboard(this.dataset.purchaseCopy, 'شماره خرید در حافظه کپی شد')"><span>${escapeHtml(display)}</span></button>
+                <span class="info-detail-label">گارانتی: ${escapeHtml(formatWarrantyValue(purchase.warranty))}</span></div>`;
+        }
+
+        function renderServerPurchaseInfo(order, showAll = false) {
+            const rows = orderItemRows(order);
+            if (!hasOrderItemPurchases(order)) {
+                const purchases = orderPurchaseRows(order);
+                if (!purchases.length && !order.warranty) return '';
+                return `<div class="invoice-info-server"><div class="invoice-info-server-head">اطلاعات خرید و گارانتی فاکتور (ثبت قدیمی)</div>
+                    <div class="info-detail-grid polished-info-grid">${purchases.map(p=>renderPurchaseInfo({...p,warranty:p.warranty || order.warranty},order.quantity,purchases.length>1)).join('') || '<span>شماره خرید ثبت نشده است.</span>'}
+                    ${order.warranty && !purchases.length ? '<span>گارانتی: '+escapeHtml(formatWarrantyValue(order.warranty))+'</span>' : ''}</div></div>`;
+            }
+            return rows.map((row,i)=>{
+                const purchases = row.purchase_entries || [];
+                if (!purchases.length && !row.warranty && !showAll) return '';
+                return `<div class="invoice-info-server"><div class="invoice-info-server-head"><span>${escapeHtml(row.model_name || '-')}</span><span>${escapeHtml(row.quantity)} دستگاه</span></div>
+                    <div class="info-detail-grid polished-info-grid">${purchases.length ? purchases.map(p=>renderPurchaseInfo(p,row.quantity,true)).join('') : `<div class="info-detail-item polished-info-item"><span class="info-detail-label">گارانتی</span><span class="info-value-pill info-value-static warranty-value-pill">${escapeHtml(formatWarrantyValue(row.warranty))}</span></div>`}</div></div>`;
+            }).join('');
+        }
+
         function showOrderModels(orderId) {
             const order = allOrdersData.find(o => String(o.id) === String(orderId));
             if (!order) return;
             const rows = orderItemRows(order);
-            const content = `<div class="order-model-details"><table><thead><tr><th>مدل سرور</th><th>تعداد</th><th>کانفیگ</th><th>انبار</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escapeHtml(row.model_name || '-')}</td><td>${escapeHtml(row.quantity)}</td><td>${escapeHtml(row.config_type || '-')}</td><td>${escapeHtml(row.warehouse_name || '-')}</td></tr>`).join('')}</tbody></table></div><div class="order-detail-total">مجموع: ${escapeHtml(order.quantity)} دستگاه</div>`;
+            const content = `<div class="order-model-details"><table><thead><tr><th>مدل سرور</th><th>تعداد</th><th>کانفیگ</th><th>انبار</th></tr></thead><tbody>${rows.map(row=>`<tr><td>${escapeHtml(row.model_name || '-')}</td><td>${escapeHtml(row.quantity)}</td><td>${escapeHtml(row.config_type || '-')}</td><td>${escapeHtml(row.warehouse_name || '-')}</td></tr>`).join('')}</tbody></table></div><div class="order-detail-total">مجموع: ${escapeHtml(order.quantity)} دستگاه</div>${renderServerPurchaseInfo(order,true)}`;
             showInfoModal('مدل‌های سرور فاکتور ' + order.invoice_number, content, {html:true,icon:'▤',subtitle:''});
         }
 
@@ -2291,7 +2415,7 @@ const API_URL = '/api';
         }
 
         function orderHasExtraInfo(order) {
-            return Boolean(order.related_invoices || orderPurchaseRows(order).length || orderItemRows(order).some(row => row.warehouse_name === 'داخلی'));
+            return Boolean(order.related_invoices || orderPurchaseRows(order).length || order.warranty || orderItemRows(order).some(row => row.warranty || isInternalOrderWarehouse(row.warehouse_name)));
         }
 
         function showExtraInfo(orderId) {
@@ -2300,19 +2424,8 @@ const API_URL = '/api';
 
             let html = '';
 
-            const purchases = orderPurchaseRows(order);
-            if (purchases.length || orderItemRows(order).some(row => row.warehouse_name === 'داخلی')) {
-                html += `<div class="info-section-title">اطلاعات تکمیلی خرید</div><div class="info-detail-grid polished-info-grid">`;
-                for (const purchase of purchases) {
-                    const display = formatPurchaseNumber(purchase.number);
-                    html += `<div class="info-detail-item polished-info-item"><span class="info-detail-label">شماره خرید${purchases.length > 1 ? ' — ' + escapeHtml(purchase.quantity) + ' دستگاه' : ''}</span>
-                        <button type="button" class="info-value-pill info-value-copy purchase-value-pill" data-purchase-copy="${escapeAttr(display)}" onclick="copyToClipboard(this.dataset.purchaseCopy, 'شماره خرید در حافظه کپی شد')"><span>${escapeHtml(display)}</span></button></div>`;
-                }
-                if (orderItemRows(order).some(row => row.warehouse_name === 'داخلی')) {
-                    html += `<div class="info-detail-item polished-info-item"><span class="info-detail-label">مدت زمان گارانتی</span><span class="info-value-pill info-value-static warranty-value-pill"><span>${escapeHtml(formatWarrantyValue(order.warranty))}</span></span></div>`;
-                }
-                html += '</div>';
-            }
+            const purchaseInfo = renderServerPurchaseInfo(order);
+            if (purchaseInfo) html += '<div class="info-section-title">اطلاعات خرید و گارانتی به تفکیک سرور</div>' + purchaseInfo;
 
             if(order.related_invoices) {
                 const relatedItems = splitCommaList(order.related_invoices)
@@ -2363,7 +2476,9 @@ const API_URL = '/api';
 
         async function openOrderModal() {
             if (!requireClientPermission('orders.create')) return;
+            if (!document.getElementById('extra_order_items').children.length) addOrderItem('');
             document.getElementById('orderModal').style.display = 'flex';
+            document.querySelector('#orderModal .portal-modal-body').scrollTop = 0;
             await loadServerDateTime();
         }
 
@@ -3785,24 +3900,17 @@ const API_URL = '/api';
                 TECHNICIANS = (data.technicians || []).map(item => item.name);
 
                 fill('seller_id', data.sellers);
-                fill('device_model', data.models, 'انتخاب مدل...');
                 fill('city_id', data.cities);
-                fill('warehouse_id', data.warehouses);
-                fill('warranty', data.warranties);
-                fillByName('config_type', data.config_types, 'انتخاب...');
 
                 fill('edit_seller_id', data.sellers);
-                fill('edit_device_model', data.models, 'انتخاب مدل...');
                 fill('edit_city_id', data.cities);
-                fill('edit_warehouse_id', data.warehouses);
-                fill('edit_warranty', data.warranties);
-                fillByName('edit_config_type', data.config_types, 'انتخاب...');
 
                 fill('archive_seller_id', data.sellers, 'همه کارشناسان فروش');
                 fill('archive_device_model', data.models, 'همه مدل‌ها');
                 fill('archive_city_id', data.cities, 'همه شهرها');
                 fill('archive_warehouse_id', data.warehouses, 'همه انبارها');
                 fillByName('archive_config_type', data.config_types, 'همه نوع کانفیگ‌ها');
+                refreshOrderItemSelects();
                 return true;
             } catch (e) {
                 console.error(e);
@@ -4124,6 +4232,7 @@ const API_URL = '/api';
             if (!requireClientPermission('orders.create')) return;
             const form = document.getElementById('orderForm');
             if (!form.checkValidity()) {
+                form.reportValidity();
                 showAppToast('لطفاً همه فیلدهای الزامی را کامل کنید.', 'error');
                 return;
             }
@@ -4137,7 +4246,6 @@ const API_URL = '/api';
                 city_id: parseInt(document.getElementById('city_id').value),
                 seller_id: parseInt(document.getElementById('seller_id').value),
                 seller_description: document.getElementById('seller_description').value,
-                warranty: document.getElementById('warranty').value,
                 related_invoices: relInvoices.join(', ')
             };
             
@@ -4152,7 +4260,6 @@ const API_URL = '/api';
                 clearOrderDetailRows('');
                 relInvoices = [];
                 renderRelInvoices();
-                toggleWarehouseLogic();
                 closeOrderModal();
                 currentServerDatePart = '';
                 loadOrders(); 

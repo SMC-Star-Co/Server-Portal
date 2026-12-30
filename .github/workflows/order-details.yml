@@ -15,3 +15,29 @@ jobs:
       - run: node --check backend/src/app.js && node --check backend/src/order-details.js && node --check frontend/assets/js/app.js
       - run: node --test backend/test/order-details.test.js frontend/test/order-details.test.cjs backend/test/invoice-media.test.js backend/test/technician-report.test.js frontend/test/home-empty-state.test.cjs frontend/test/technician-report-ui.test.cjs
       - run: docker compose --env-file .env.example config --quiet
+  browser:
+    name: Invoice editor desktop and mobile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/portal-browser" --no-audit --no-fund playwright@1.62.1
+          echo "NODE_PATH=$RUNNER_TEMP/portal-browser/node_modules" >> "$GITHUB_ENV"
+          if command -v google-chrome >/dev/null; then
+            echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            "$RUNNER_TEMP/portal-browser/node_modules/.bin/playwright" install --with-deps chromium
+          fi
+          mkdir -p "$RUNNER_TEMP/portal-screenshots"
+          echo "SCREENSHOT_DIR=$RUNNER_TEMP/portal-screenshots" >> "$GITHUB_ENV"
+      - run: node frontend/test/order-editor-browser.cjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: invoice-editor-preview
+          path: ${{ runner.temp }}/portal-screenshots
+          if-no-files-found: ignore

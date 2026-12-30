@@ -494,7 +494,11 @@ const LOOKUP_RESOURCE_CONFIG = {
     title: 'گارانتی‌ها',
     nameLabel: 'گارانتی',
     orderColumn: 'warranty',
-    usageSql: 'SELECT COUNT(*)::int AS count FROM orders WHERE warranty = $1::text OR warranty = $2'
+    usageSql: `SELECT COUNT(*)::int AS count FROM orders WHERE warranty = $1::text OR warranty = $2
+      OR EXISTS (SELECT 1 FROM jsonb_array_elements(order_items) AS line(item)
+        WHERE item->>'warranty' IN ($1::text, $2)
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(item->'purchase_entries', '[]'::jsonb)) AS purchase(p)
+                     WHERE p->>'warranty' IN ($1::text, $2)))`
   },
   config_types: {
     table: 'config_types',
@@ -1548,7 +1552,7 @@ fastify.post('/api/orders', async (request, reply) => {
       (invoice_number, device_model, quantity, seller_id, city_id, warehouse_id, buyer_name, config_type, seller_description, purchase_number, warranty, related_invoices, created_at_jalali, status, priority, order_items, purchase_entries)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'Pending', $14, $15::jsonb, $16::jsonb)
       RETURNING *`,
-      [invoice_number, first.device_model, quantity, seller_id, city_id, first.warehouse_id, buyer_name, first.config_type, seller_description, purchaseNumber, warranty, related_invoices, createdAtJalali, newPriority, JSON.stringify(items), JSON.stringify(purchases)]
+      [invoice_number, first.device_model, quantity, seller_id, city_id, first.warehouse_id, buyer_name, first.config_type, seller_description, purchaseNumber, details.legacyWarranty, related_invoices, createdAtJalali, newPriority, JSON.stringify(items), JSON.stringify(purchases)]
     );
     await writeActivityLog({
       request,
@@ -1884,7 +1888,7 @@ fastify.put('/api/orders/:id', async (request, reply) => {
         invoice_number, first.device_model, quantity,
         seller_id, city_id, first.warehouse_id,
         buyer_name, first.config_type, seller_description || '',
-        purchaseNumber, warranty || '', related_invoices || '', id, JSON.stringify(items), JSON.stringify(purchases)
+        purchaseNumber, details.legacyWarranty, related_invoices || '', id, JSON.stringify(items), JSON.stringify(purchases)
       ]
     );
 
